@@ -1,11 +1,11 @@
 {
   "app": "Tourwerk",
   "package": "de.hitzler.tourwerk",
-  "version": "3.11",
-  "versionCode": 41,
-  "url": "https://raw.githubusercontent.com/catcar727/tourwerk/main/apk/tourwerk-3.11-release.apk",
+  "version": "3.12",
+  "versionCode": 42,
+  "url": "https://raw.githubusercontent.com/catcar727/tourwerk/main/apk/tourwerk-3.12-release.apk",
   "size": 156623,
-  "sha256": "9cb5ef82f5bec5e7cad0029734a495e9801e2a6f8ab5e050ab98a0982489ec23",
+  "sha256": "9735a0fdb33dac8ebe41b179553fcb88765ac6ad7b51cc5459b5db56e9b76b33",
   "date": "2026-12-06",
-  "notes": "Tourwerk 3.11\n- Einstellungen haben einen eigenen Reiter in der unteren Leiste\n- Offline-Karten sind jetzt ein Abschnitt in den Einstellungen\n- Hinweise zum Routing-Schlüssel verweisen auf die Einstellungen und heigit.org"
+  "notes": "Tourwerk 3.12\n- Routenplanung funktioniert sofort: der Schlüssel für den Routing-Dienst ist eingebaut\n- Ein eigener Schlüssel in den Einstellungen bleibt möglich und hat Vorrang"
 }

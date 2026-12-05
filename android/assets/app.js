@@ -73,6 +73,9 @@ const S={tab:'home',sport:spk(LS.get('sport','hike')),base:LS.get('base','dark')
   wps:[],route:null,meta:null,busy:false,err:'',showSteps:false,follow:false,sh:'half',pos:null,_pc:0,
   offline:LS.get('offline',false),offSel:false,live:false,pv:'main',photoFor:null};
 const cfg={key:LS.get('orskey',''),name:LS.get('name','Chris'),goal:LS.get('goal',20)};
+/* Eingebauter Schlüssel für die Routenplanung: wird nur beim Bauen eingesetzt (steht nicht im Repo). Ein eigener Schlüssel in den Einstellungen hat Vorrang. */
+const ORS_DEFAULT='';
+const orsKey=()=>cfg.key||ORS_DEFAULT;
 let voiceOn=LS.get('voice',true);
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -301,13 +304,13 @@ function changed(){
   S.busy=true;renderSheet();_rt=setTimeout(calcRoute,350);
 }
 async function calcRoute(){
-  if(!cfg.key){S.busy=false;S.err='Für die Routenplanung fehlt noch der kostenlose Schlüssel. Du holst ihn in den Einstellungen über „Schlüssel holen“ (heigit.org) und trägst ihn dort ein.';renderSheet();return}
+  if(!orsKey()){S.busy=false;S.err='Für die Routenplanung fehlt noch der kostenlose Schlüssel. Du holst ihn in den Einstellungen über „Schlüssel holen“ (heigit.org) und trägst ihn dort ein.';renderSheet();return}
   const my=++_seq;
   try{
-    const r=await fx('https://api.heigit.org/openrouteservice/v2/directions/'+SP(S.sport).ors+'/geojson',{method:'POST',headers:{'Authorization':cfg.key,'Content-Type':'application/json','Accept':'application/geo+json'},body:JSON.stringify({coordinates:S.wps.map(w=>[+w.lng.toFixed(6),+w.lat.toFixed(6)]),elevation:true,instructions:true,language:'de',units:'m'})},20000);
+    const r=await fx('https://api.heigit.org/openrouteservice/v2/directions/'+SP(S.sport).ors+'/geojson',{method:'POST',headers:{'Authorization':orsKey(),'Content-Type':'application/json','Accept':'application/geo+json'},body:JSON.stringify({coordinates:S.wps.map(w=>[+w.lng.toFixed(6),+w.lat.toFixed(6)]),elevation:true,instructions:true,language:'de',units:'m'})},20000);
     const j=await r.json().catch(()=>({}));
     if(my!==_seq)return;
-    if(!r.ok)throw new Error((j.error&&(j.error.message||j.error))||('Fehler '+r.status));
+    if(!r.ok)throw new Error(!cfg.key&&[401,403,429].includes(r.status)?'Der eingebaute Schlüssel ist gerade ausgeschöpft oder gesperrt. Trag in den Einstellungen einen eigenen ein („Schlüssel holen“).':(j.error&&(j.error.message||j.error))||('Fehler '+r.status));
     const f=j.features[0],p=f.properties,c=f.geometry.coordinates.map(x=>[x[1],x[0],x[2]==null?0:x[2]]);
     const first=!line.getLatLngs().length;
     S.route=mkRoute({kind:'plan',sport:S.sport,coords:c,dist:p.summary.distance,dur:p.summary.duration,asc:p.ascent,desc:p.descent,
@@ -396,8 +399,8 @@ function chain(ways){
   return out;
 }
 async function addEle(c){
-  const pts=thin(c,1900);if(!cfg.key||pts.length<2)return pts;
-  try{const r=await fx('https://api.heigit.org/openelevationservice/v0/line',{method:'POST',headers:{'Authorization':cfg.key,'Content-Type':'application/json'},body:JSON.stringify({format_in:'geojson',format_out:'geojson',geometry:{type:'LineString',coordinates:pts.map(p=>[+(+p[1]).toFixed(6),+(+p[0]).toFixed(6)])}})},20000);
+  const pts=thin(c,1900);if(!orsKey()||pts.length<2)return pts;
+  try{const r=await fx('https://api.heigit.org/openelevationservice/v0/line',{method:'POST',headers:{'Authorization':orsKey(),'Content-Type':'application/json'},body:JSON.stringify({format_in:'geojson',format_out:'geojson',geometry:{type:'LineString',coordinates:pts.map(p=>[+(+p[1]).toFixed(6),+(+p[0]).toFixed(6)])}})},20000);
     if(!r.ok)throw 0;const j=await r.json();return j.geometry.coordinates.map(x=>[x[1],x[0],x[2]||0])}catch(e){return pts}
 }
 async function openNear(id){
@@ -1012,13 +1015,13 @@ function renderPage(){
   if(S.tab==='settings')idbCount('tiles').then(n=>{const e=$('#tcount');if(e)e.textContent=(n||0)+' Kacheln · ~'+Math.round((n||0)*.02)+' MB'});
 }
 /* ---------- Home-Ring: Wochenziel / aktuelle km / Tacho ---------- */
-const APP_VER='3.11';
+const APP_VER='3.12';
 /* ---------- Intro (9:16, Linie zeichnet sich, Ring schließt sich um die Route) ---------- */
 /* ---------- Einführung (Diashow beim ersten Start, später unter Einstellungen) ---------- */
 const OB_STROKE='fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"';
 const ONB=()=>[
  ['willkommen bei tourwerk','Deine eigene Outdoor-App für Wandern, Rad und Laufen. Planen, aufzeichnen, navigieren, teilen. Alles bleibt auf deinem Gerät.',LOGO({s:200,sw:1.8})],
- ['route planen','Tippe Punkte auf die Karte und Tourwerk berechnet den Weg mit Höhenprofil, für Wandern, Rad, Rennrad und MTB. Den kostenlosen Schlüssel dafür holst du dir in den Einstellungen bei heigit.org.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M20 120C50 60 80 150 110 90S160 50 180 70" stroke-width="1.6"/><circle cx="20" cy="120" r="5" stroke="#5fd38a"/><circle cx="110" cy="90" r="4"/><circle cx="180" cy="70" r="5" fill="#fff"/><path d="M20 180h160" stroke="#333"/><path d="M20 176C60 150 80 178 110 160S160 150 180 168" stroke="#7fb2e5"/></svg>'],
+ ['route planen','Tippe Punkte auf die Karte und Tourwerk berechnet den Weg mit Höhenprofil, für Wandern, Rad, Rennrad und MTB. '+(ORS_DEFAULT?'Das funktioniert sofort, ein Schlüssel für den Routing-Dienst ist eingebaut.':'Den kostenlosen Schlüssel dafür holst du dir in den Einstellungen bei heigit.org.'),'<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M20 120C50 60 80 150 110 90S160 50 180 70" stroke-width="1.6"/><circle cx="20" cy="120" r="5" stroke="#5fd38a"/><circle cx="110" cy="90" r="4"/><circle cx="180" cy="70" r="5" fill="#fff"/><path d="M20 180h160" stroke="#333"/><path d="M20 176C60 150 80 178 110 160S160 150 180 168" stroke="#7fb2e5"/></svg>'],
  ['aufzeichnen & navigieren','Im Tab Aufzeichnen startest du deine Tour. Mit einer geplanten Route bekommst du Sprachansagen. GPX-Dateien importierst und exportierst du jederzeit.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><circle cx="100" cy="100" r="62"/><circle cx="100" cy="100" r="22" fill="#ff6b5b" stroke="none"/><path d="M100 18v-0.1M100 182v.1M18 100h.1M182 100h-.1" stroke-width="3"/></svg>'],
  ['der tacho','Die Geschwindigkeit steht groß im Mittelpunkt. Dazu Höhe, Steigung, Richtung, Puls, Sonne und Wetter. Der Tacho hat einen eigenen Tab in der unteren Leiste.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M30 150A80 80 0 1 1 170 150" stroke-width="1.6"/><path d="M100 150l36-44" stroke="#e8b04b" stroke-width="2"/><circle cx="100" cy="150" r="5" fill="#e8b04b" stroke="none"/><text x="100" y="188" fill="#fff" stroke="none" font-size="22" font-weight="200" text-anchor="middle" font-family="Helvetica,Arial,sans-serif">km/h</text></svg>'],
  ['fotos & erinnerungen','Mach Fotos unterwegs, schreibe Notizen zur Tour und teile sie. Aus Route, Daten und einem Hintergrund oder Foto entsteht ein Bild zum Teilen, auch als Story.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><rect x="40" y="40" width="120" height="120" rx="10"/><circle cx="76" cy="78" r="10"/><path d="M40 140l36-34 26 22 24-18 34 30"/><path d="M60 175h80" stroke="#333"/></svg>'],
@@ -1033,7 +1036,8 @@ const NEWS=[
  ['schritte von der uhr','Tourwerk kann die Schritte jetzt aus Health Connect lesen, also von Handy und Smartwatch zusammen und ohne Doppelzählung. Einschalten in den Einstellungen.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><rect x="68" y="62" width="64" height="76" rx="16"/><path d="M80 62l6-30h28l6 30M80 138l6 30h28l6-30"/><path d="M86 106c6-14 12 8 18-6s8-2 12-10" stroke="#5fd38a" stroke-width="1.8"/></svg>','3.8'],
  ['karten merken, ring wechselt','Kartenausschnitte, die du ansiehst, bleiben jetzt automatisch für unterwegs gespeichert. Der Ring auf Home hat den neuen Modus „Wechselnd“, und die Zurück-Taste schließt zuerst offene Fenster.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M30 60l46-20 48 20 46-20v100l-46 20-48-20-46 20z"/><path d="M76 40v100M124 60v100"/><circle cx="150" cy="150" r="26" stroke="#5fd38a" stroke-dasharray="110 54" fill="#000"/></svg>','3.8'],
  ['routenplanung läuft wieder','Der Routing-Dienst openrouteservice ist auf eine neue Adresse umgezogen, die alte wurde abgeschaltet. Tourwerk nutzt jetzt die neue. Den kostenlosen Schlüssel bekommst du unter account.heigit.org, ein vorhandener gilt weiter.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M30 150C60 90 90 170 120 110S160 60 172 50" stroke-width="1.6"/><circle cx="30" cy="150" r="5" stroke="#5fd38a"/><circle cx="172" cy="50" r="5" fill="#fff"/></svg>','3.9'],
- ['einstellungen in der leiste','Die Einstellungen haben jetzt einen eigenen Reiter unten rechts. Die Offline-Karten findest du dort als Abschnitt. Den Schlüssel für die Routenplanung holst du ebenfalls dort über „Schlüssel holen“.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><circle cx="100" cy="100" r="24"/><path d="M100 30v22M100 148v22M30 100h22M148 100h22M50 50l16 16M134 134l16 16M50 150l16-16M134 66l16-16"/></svg>','3.11']
+ ['einstellungen in der leiste','Die Einstellungen haben jetzt einen eigenen Reiter unten rechts. Die Offline-Karten findest du dort als Abschnitt. Den Schlüssel für die Routenplanung holst du ebenfalls dort über „Schlüssel holen“.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><circle cx="100" cy="100" r="24"/><path d="M100 30v22M100 148v22M30 100h22M148 100h22M50 50l16 16M134 134l16 16M50 150l16-16M134 66l16-16"/></svg>','3.11'],
+ ['routenplanung ohne einrichten','Der Schlüssel für den Routing-Dienst ist jetzt eingebaut. Routen planen geht sofort. Wer mag, trägt in den Einstellungen weiterhin einen eigenen ein, der hat dann Vorrang.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><circle cx="70" cy="100" r="26"/><path d="M96 100h78M150 100v22M168 100v16"/><circle cx="70" cy="100" r="7" stroke="#5fd38a"/></svg>','3.12']
 ];
 let onbI=0,ONBS=[];
 function onbDone(){LS.set('onb',true);LS.set('seenver',APP_VER);const e=document.getElementById('onb');if(e){e.hidden=true;e.innerHTML=''}}
@@ -1346,7 +1350,7 @@ function settingsHTML(){
   return '<div class="ph"><h1>Einstellungen</h1></div>'
   +'<div class="fld"><label>Anzeigename</label><input class="t" id="s_name" value="'+esc(cfg.name)+'"></div>'
   +'<div class="fld"><label>Wochenziel (km)</label><input class="t" id="s_goal" type="number" min="1" value="'+cfg.goal+'"></div>'
-  +'<div class="fld"><label>Schlüssel für die Routenplanung (kostenlos bei heigit.org, bleibt nur auf diesem Gerät)</label><input class="t" id="s_key" value="'+esc(cfg.key)+'" autocomplete="off"></div>'
+  +'<div class="fld"><label>'+(ORS_DEFAULT?'Eigener Schlüssel für die Routenplanung (freiwillig – ein Schlüssel ist schon eingebaut; eigener kostenlos bei heigit.org)':'Schlüssel für die Routenplanung (kostenlos bei heigit.org, bleibt nur auf diesem Gerät)')+'</label><input class="t" id="s_key" value="'+esc(cfg.key)+'" autocomplete="off"></div>'
   +'<div class="row"><button class="btn g f" data-act="getkey">Schlüssel holen (öffnet heigit.org)</button></div>'
   +'<div class="row"><button class="btn p f" data-act="savesettings">Speichern</button></div>'
   +'<div class="tog"><span>🔊 Sprachansage bei Navigation</span><button class="sw '+(voiceOn?'on':'')+'" data-act="voice"></button></div>'
@@ -1516,6 +1520,6 @@ try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().
 setTab('home');
 if(LS.get('intro',true))showIntro();else{const e=document.getElementById('intro');if(e)e.style.display='none';afterIntro()}
 locate(true);
-if(!cfg.key)setTimeout(()=>toast('Tipp: In den Einstellungen den kostenlosen Schlüssel für die Routenplanung holen (heigit.org)'),1200);
+if(!orsKey())setTimeout(()=>toast('Tipp: In den Einstellungen den kostenlosen Schlüssel für die Routenplanung holen (heigit.org)'),1200);
 loadTours().then(()=>{render();TOURS.filter(t=>t.hcTry).forEach(t=>HC.tour(t));return recRecover()}).catch(()=>{});
 window.addEventListener('resize',()=>{if(!isPage()&&S.tab==='tours')drawElev();placeFrame()});
