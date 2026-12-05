@@ -301,7 +301,7 @@ function changed(){
   S.busy=true;renderSheet();_rt=setTimeout(calcRoute,350);
 }
 async function calcRoute(){
-  if(!cfg.key){S.busy=false;S.err='Bitte im Profil unter Einstellungen den OpenRouteService-Key eintragen.';renderSheet();return}
+  if(!cfg.key){S.busy=false;S.err='Für die Routenplanung fehlt noch der kostenlose Schlüssel. Du holst ihn in den Einstellungen über „Schlüssel holen“ (heigit.org) und trägst ihn dort ein.';renderSheet();return}
   const my=++_seq;
   try{
     const r=await fx('https://api.heigit.org/openrouteservice/v2/directions/'+SP(S.sport).ors+'/geojson',{method:'POST',headers:{'Authorization':cfg.key,'Content-Type':'application/json','Accept':'application/geo+json'},body:JSON.stringify({coordinates:S.wps.map(w=>[+w.lng.toFixed(6),+w.lat.toFixed(6)]),elevation:true,instructions:true,language:'de',units:'m'})},20000);
@@ -813,7 +813,7 @@ async function dlStart(){
   }
   await Promise.all([worker(),worker()]);
   dl.run=false;
-  if(!dl.cancel){const r=LS.get('regions',[]);r.unshift({id:Date.now(),name,style,b:b.map(v=>+v.toFixed(5)),z,tiles:total-fail,km:areaKm(b),date:Date.now()});LS.set('regions',r);toast(fail?'Gespeichert, '+fail+' Kacheln fehlgeschlagen':'Offline-Karte „'+name+'“ gespeichert');S.offSel=false;S.tab='offline';render()}
+  if(!dl.cancel){const r=LS.get('regions',[]);r.unshift({id:Date.now(),name,style,b:b.map(v=>+v.toFixed(5)),z,tiles:total-fail,km:areaKm(b),date:Date.now()});LS.set('regions',r);toast(fail?'Gespeichert, '+fail+' Kacheln fehlgeschlagen':'Offline-Karte „'+name+'“ gespeichert');S.offSel=false;S.tab='settings';render()}
   else{toast('Download abgebrochen');renderSheet()}
 }
 async function delRegion(id){
@@ -843,9 +843,9 @@ function agg(){
 
 /* ---------- Oberfläche ---------- */
 const sheet=$('#sheet'),page=$('#page');
-function isPage(){return ['home','profile','offline'].includes(S.tab)&&!S.offSel}
+function isPage(){return ['home','profile','settings'].includes(S.tab)&&!S.offSel}
 isPage.busy=false;
-const TABS=[['home','home','Home'],['tours','tours','Touren'],['rec','rec','Aufzeichnen'],['tacho','speed','Tacho'],['profile','user','Profil'],['offline','off','Offline']];
+const TABS=[['home','home','Home'],['tours','tours','Touren'],['rec','rec','Aufzeichnen'],['tacho','speed','Tacho'],['profile','user','Profil'],['settings','gear','Einstellungen']];
 $('#tabs').innerHTML=TABS.map(t=>'<button data-tab="'+t[0]+'">'+ic(t[1],26)+t[2]+'</button>').join('');
 $('#tabs').onclick=e=>{const b=e.target.closest('[data-tab]');if(!b)return;const t=b.dataset.tab;if(t===S.tab&&!S.offSel){if(t==='tours'&&S.view==='list'){S.sh=S.sh==='min'?'half':'min';renderSheet()}return}S.offSel=false;setTab(t)};
 $('#i_s').innerHTML=ic('search');$('#b_plan').innerHTML=ic('plus')+'Route planen';
@@ -951,7 +951,7 @@ function detailHTML(){
   const r=S.route;if(!r)return '';const df=diff(r),saved=r.id&&findTour(r.id);
   let h=grab+'<div class="dh"><button class="back" data-act="back">'+ic('back',20)+'</button><h2>'+esc(r.name||'Tour')+'</h2></div>';
   h+='<div class="chips"><span class="chip out">'+SP(r.sport).i+' '+SP(r.sport).n+'</span><span class="chip out">'+df[0]+'</span>'+(r.net&&NET[r.net]?'<span class="chip out">'+NET[r.net]+'</span>':'')+(r.place?'<span class="chip out">'+esc(r.place)+'</span>':'')+(r.date?'<span class="chip out">'+new Date(r.date).toLocaleDateString('de-DE')+'</span>':'')+'</div>';
-  h+=routeStats(r)+'<canvas id="elev"></canvas><div id="elevinfo" class="hint">'+(r.coords.some(p=>p[2])?'':'Keine Höhendaten (ORS-Key eintragen, dann neu laden)')+'</div>';
+  h+=routeStats(r)+'<canvas id="elev"></canvas><div id="elevinfo" class="hint">'+(r.coords.some(p=>p[2])?'':'Keine Höhendaten (Schlüssel in den Einstellungen eintragen, dann neu laden)')+'</div>';
   if(r.kind==='rec')h+='<p class="hint">Ø '+kmhS(r.dur?r.dist/r.dur:0)+' km/h'+(r.vmax?' · max '+kmhS(r.vmax)+' km/h':'')+(r.hr?' · Ø Puls '+r.hr:'')+(r.el?' · Gesamtzeit '+fmtT(r.el):'')+(r.stepCount?' · 👣 '+fmtSteps(r.stepCount)+' Schritte':'')+'</p>';
   if(saved&&saved.photos&&saved.photos.length)h+='<div class="pstrip">'+saved.photos.map(p=>'<img data-photo="'+p+'" alt="">').join('')+'</div>';
   h+='<div class="row"><button class="btn p f" data-act="go">'+ic('send',20)+' Los geht\'s</button>'+(saved?'':'<button class="btn g f" data-act="savecur">Speichern</button>')+'</div>';
@@ -1002,23 +1002,23 @@ function offSelHTML(){
 function renderPage(){
   isPage.busy=true;
   const pm=window._pmap;if(pm){pm.remove();window._pmap=null}
-  page.innerHTML=S.tab==='home'?homeHTML():S.tab==='profile'?(S.pv==='settings'?settingsHTML():S.pv==='photos'?photosHTML():S.pv==='card'?cardHTML():profileHTML()):offlineHTML();
+  page.innerHTML=S.tab==='home'?homeHTML():S.tab==='settings'?settingsHTML():(S.pv==='photos'?photosHTML():S.pv==='card'?cardHTML():profileHTML());
   isPage.busy=false;
   paintThumbs(page);loadPhotos(page);
   if(S.tab==='profile'&&S.pv==='card')cardAfter();
   if(S.tab==='home'){wxAttach();loadWx()}
   if(S.tab==='home'&&!S.offline&&needNear()&&!near.loading)loadNear();
   if(S.tab==='profile'&&S.pv==='main')profAfter();
-  if(S.tab==='offline')idbCount('tiles').then(n=>{const e=$('#tcount');if(e)e.textContent=(n||0)+' Kacheln · ~'+Math.round((n||0)*.02)+' MB'});
+  if(S.tab==='settings')idbCount('tiles').then(n=>{const e=$('#tcount');if(e)e.textContent=(n||0)+' Kacheln · ~'+Math.round((n||0)*.02)+' MB'});
 }
 /* ---------- Home-Ring: Wochenziel / aktuelle km / Tacho ---------- */
-const APP_VER='3.10';
+const APP_VER='3.11';
 /* ---------- Intro (9:16, Linie zeichnet sich, Ring schließt sich um die Route) ---------- */
 /* ---------- Einführung (Diashow beim ersten Start, später unter Einstellungen) ---------- */
 const OB_STROKE='fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"';
 const ONB=()=>[
  ['willkommen bei tourwerk','Deine eigene Outdoor-App für Wandern, Rad und Laufen. Planen, aufzeichnen, navigieren, teilen. Alles bleibt auf deinem Gerät.',LOGO({s:200,sw:1.8})],
- ['route planen','Tippe Punkte auf die Karte und Tourwerk berechnet den Weg mit Höhenprofil, für Wandern, Rad, Rennrad und MTB. Den kostenlosen OpenRouteService-Key trägst du im Profil unter ⚙ ein.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M20 120C50 60 80 150 110 90S160 50 180 70" stroke-width="1.6"/><circle cx="20" cy="120" r="5" stroke="#5fd38a"/><circle cx="110" cy="90" r="4"/><circle cx="180" cy="70" r="5" fill="#fff"/><path d="M20 180h160" stroke="#333"/><path d="M20 176C60 150 80 178 110 160S160 150 180 168" stroke="#7fb2e5"/></svg>'],
+ ['route planen','Tippe Punkte auf die Karte und Tourwerk berechnet den Weg mit Höhenprofil, für Wandern, Rad, Rennrad und MTB. Den kostenlosen Schlüssel dafür holst du dir in den Einstellungen bei heigit.org.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M20 120C50 60 80 150 110 90S160 50 180 70" stroke-width="1.6"/><circle cx="20" cy="120" r="5" stroke="#5fd38a"/><circle cx="110" cy="90" r="4"/><circle cx="180" cy="70" r="5" fill="#fff"/><path d="M20 180h160" stroke="#333"/><path d="M20 176C60 150 80 178 110 160S160 150 180 168" stroke="#7fb2e5"/></svg>'],
  ['aufzeichnen & navigieren','Im Tab Aufzeichnen startest du deine Tour. Mit einer geplanten Route bekommst du Sprachansagen. GPX-Dateien importierst und exportierst du jederzeit.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><circle cx="100" cy="100" r="62"/><circle cx="100" cy="100" r="22" fill="#ff6b5b" stroke="none"/><path d="M100 18v-0.1M100 182v.1M18 100h.1M182 100h-.1" stroke-width="3"/></svg>'],
  ['der tacho','Die Geschwindigkeit steht groß im Mittelpunkt. Dazu Höhe, Steigung, Richtung, Puls, Sonne und Wetter. Der Tacho hat einen eigenen Tab in der unteren Leiste.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M30 150A80 80 0 1 1 170 150" stroke-width="1.6"/><path d="M100 150l36-44" stroke="#e8b04b" stroke-width="2"/><circle cx="100" cy="150" r="5" fill="#e8b04b" stroke="none"/><text x="100" y="188" fill="#fff" stroke="none" font-size="22" font-weight="200" text-anchor="middle" font-family="Helvetica,Arial,sans-serif">km/h</text></svg>'],
  ['fotos & erinnerungen','Mach Fotos unterwegs, schreibe Notizen zur Tour und teile sie. Aus Route, Daten und einem Hintergrund oder Foto entsteht ein Bild zum Teilen, auch als Story.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><rect x="40" y="40" width="120" height="120" rx="10"/><circle cx="76" cy="78" r="10"/><path d="M40 140l36-34 26 22 24-18 34 30"/><path d="M60 175h80" stroke="#333"/></svg>'],
@@ -1030,9 +1030,10 @@ const NEWS=[
  ['navigation spricht','Die Sprachansage nutzt jetzt die Sprachausgabe von Android und ist damit in der App wirklich zu hören.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M50 84h26l34-28v88l-34-28H50z"/><path d="M128 78a30 30 0 0 1 0 44M144 62a52 52 0 0 1 0 76" stroke="#e8b04b"/></svg>','3.7'],
  ['deine touren sind sicherer','Touren liegen in einem größeren Speicher, deine bisherigen wurden übernommen. Beim Beenden wird zuerst gespeichert und dann nach dem Namen gefragt. Die Sicherung kann jetzt auch Fotos enthalten.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M100 24l56 22v44c0 40-26 68-56 86-30-18-56-46-56-86V46z"/><path d="M74 100l18 18 36-40" stroke="#5fd38a" stroke-width="1.8"/></svg>','3.7'],
  ['updates und netz','Nach einem Update öffnet sich Tourwerk wieder von selbst. „Touren in der Nähe“ zeigt bei überlasteten Servern den letzten Stand, und Routing und Wetter hängen bei schlechtem Netz nicht mehr.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M148 100a48 48 0 1 1-14-34"/><path d="M150 44v26h-26" stroke="#5fd38a"/><path d="M100 76v28l18 12"/></svg>','3.7'],
- ['schritte von der uhr','Tourwerk kann die Schritte jetzt aus Health Connect lesen, also von Handy und Smartwatch zusammen und ohne Doppelzählung. Einschalten unter Profil ⚙.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><rect x="68" y="62" width="64" height="76" rx="16"/><path d="M80 62l6-30h28l6 30M80 138l6 30h28l6-30"/><path d="M86 106c6-14 12 8 18-6s8-2 12-10" stroke="#5fd38a" stroke-width="1.8"/></svg>','3.8'],
+ ['schritte von der uhr','Tourwerk kann die Schritte jetzt aus Health Connect lesen, also von Handy und Smartwatch zusammen und ohne Doppelzählung. Einschalten in den Einstellungen.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><rect x="68" y="62" width="64" height="76" rx="16"/><path d="M80 62l6-30h28l6 30M80 138l6 30h28l6-30"/><path d="M86 106c6-14 12 8 18-6s8-2 12-10" stroke="#5fd38a" stroke-width="1.8"/></svg>','3.8'],
  ['karten merken, ring wechselt','Kartenausschnitte, die du ansiehst, bleiben jetzt automatisch für unterwegs gespeichert. Der Ring auf Home hat den neuen Modus „Wechselnd“, und die Zurück-Taste schließt zuerst offene Fenster.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M30 60l46-20 48 20 46-20v100l-46 20-48-20-46 20z"/><path d="M76 40v100M124 60v100"/><circle cx="150" cy="150" r="26" stroke="#5fd38a" stroke-dasharray="110 54" fill="#000"/></svg>','3.8'],
- ['routenplanung läuft wieder','Der Routing-Dienst openrouteservice ist auf eine neue Adresse umgezogen, die alte wurde abgeschaltet. Tourwerk nutzt jetzt die neue. Den kostenlosen Schlüssel bekommst du unter account.heigit.org, ein vorhandener gilt weiter.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M30 150C60 90 90 170 120 110S160 60 172 50" stroke-width="1.6"/><circle cx="30" cy="150" r="5" stroke="#5fd38a"/><circle cx="172" cy="50" r="5" fill="#fff"/></svg>','3.9']
+ ['routenplanung läuft wieder','Der Routing-Dienst openrouteservice ist auf eine neue Adresse umgezogen, die alte wurde abgeschaltet. Tourwerk nutzt jetzt die neue. Den kostenlosen Schlüssel bekommst du unter account.heigit.org, ein vorhandener gilt weiter.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M30 150C60 90 90 170 120 110S160 60 172 50" stroke-width="1.6"/><circle cx="30" cy="150" r="5" stroke="#5fd38a"/><circle cx="172" cy="50" r="5" fill="#fff"/></svg>','3.9'],
+ ['einstellungen in der leiste','Die Einstellungen haben jetzt einen eigenen Reiter unten rechts. Die Offline-Karten findest du dort als Abschnitt. Den Schlüssel für die Routenplanung holst du ebenfalls dort über „Schlüssel holen“.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><circle cx="100" cy="100" r="24"/><path d="M100 30v22M100 148v22M30 100h22M148 100h22M50 50l16 16M134 134l16 16M50 150l16-16M134 66l16-16"/></svg>','3.11']
 ];
 let onbI=0,ONBS=[];
 function onbDone(){LS.set('onb',true);LS.set('seenver',APP_VER);const e=document.getElementById('onb');if(e){e.hidden=true;e.innerHTML=''}}
@@ -1316,7 +1317,7 @@ function photosHTML(){
 }
 function profileHTML(){
   const a=agg(),all=tours(),plans=all.filter(t=>t.kind==='plan').length,used=[...new Set(done().map(t=>spk(t.sport)))],unl=ACH.filter(x=>x[3](a)).length,reg=LS.get('regions',[]),st=a.str;
-  let h='<div class="ph"><span></span><div style="display:flex;gap:10px"><button class="icb" data-act="exportall" title="Sicherung">'+ic('share',22)+'</button><button class="icb" data-act="settings" title="Einstellungen">'+ic('gear',22)+'</button></div></div>';
+  let h='<div class="ph"><span></span><div style="display:flex;gap:10px"><button class="icb" data-act="exportall" title="Sicherung">'+ic('share',22)+'</button></div></div>';
   h+='<div class="prof"><div class="av xl">'+esc((cfg.name||'?')[0].toUpperCase())+'</div><h1>'+esc(cfg.name)+'</h1><div class="chips" style="margin:0">'+(used.length?used:['hike']).map(k=>'<span class="chip out">'+SPORTS[k].n+'</span>').join('')+'</div></div>';
   h+='<div class="ftiles" style="margin-top:20px"><div class="ft" data-act="mine"><b>'+plans+'</b><div>Geplante Touren'+ic('tours',22)+'</div></div><div class="ft" data-act="mine"><b>'+a.n+'</b><div>Abgeschlossene Touren'+ic('chevr',20)+'</div></div><div class="ft" data-act="tophotos"><b>'+a.ph+'</b><div>Fotos'+ic('cam',22)+'</div></div><div class="ft" data-act="toach"><b>'+unl+'</b><div>Errungenschaften ✦</div></div></div>';
   h+='<div class="sec"><h2>Statistiken</h2></div><div class="st3"><div><i>Gemachte Touren</i><b>'+a.n+'</b></div><div><i>Distanz</i><b>'+nf(a.dist/1000,0)+' km</b></div><div><i>Zeit</i><b>'+fmtT(a.dur)+'</b></div></div><div class="st3"><div><i>Höhenmeter</i><b>'+nf(a.asc,0)+' m</b></div><div><i>Längste Tour</i><b>'+fmtKm(a.maxD)+' km</b></div><div><i>Serie</i><b>'+st+' Wo.</b></div></div>'+'<div class="st3"><div><i>Schritte auf Touren</i><b>'+fmtSteps(done().reduce((s,t)=>s+(t.stepCount||0),0))+'</b></div></div>';
@@ -1342,11 +1343,11 @@ function profAfter(){
   v.forEach((k,i)=>{const bh=(h-30)*k/mx,X=5+i*bw;x.fillStyle=i===7?'#ffffff':'#3a3a3a';x.beginPath();x.roundRect?x.roundRect(X+bw*.2,h-16-bh,bw*.6,Math.max(2,bh),4):x.rect(X+bw*.2,h-16-bh,bw*.6,Math.max(2,bh));x.fill();x.fillStyle='#8a8a8a';x.fillText(new Date(wks[i]).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'}),X+bw/2,h-3);if(k)x.fillText(nf(k,k<10?1:0),X+bw/2,h-20-bh)});
 }
 function settingsHTML(){
-  return '<div class="ph"><button class="back" data-act="profback">'+ic('back',20)+'</button><h1 style="flex:1;margin-left:12px">Einstellungen</h1></div>'
+  return '<div class="ph"><h1>Einstellungen</h1></div>'
   +'<div class="fld"><label>Anzeigename</label><input class="t" id="s_name" value="'+esc(cfg.name)+'"></div>'
   +'<div class="fld"><label>Wochenziel (km)</label><input class="t" id="s_goal" type="number" min="1" value="'+cfg.goal+'"></div>'
-  +'<div class="fld"><label>OpenRouteService-API-Key (kostenlos unter account.heigit.org, bleibt nur auf diesem Gerät)</label><input class="t" id="s_key" value="'+esc(cfg.key)+'" autocomplete="off"></div>'
-  +'<div class="row"><button class="btn g f" data-act="getkey">Schlüssel holen (öffnet account.heigit.org)</button></div>'
+  +'<div class="fld"><label>Schlüssel für die Routenplanung (kostenlos bei heigit.org, bleibt nur auf diesem Gerät)</label><input class="t" id="s_key" value="'+esc(cfg.key)+'" autocomplete="off"></div>'
+  +'<div class="row"><button class="btn g f" data-act="getkey">Schlüssel holen (öffnet heigit.org)</button></div>'
   +'<div class="row"><button class="btn p f" data-act="savesettings">Speichern</button></div>'
   +'<div class="tog"><span>🔊 Sprachansage bei Navigation</span><button class="sw '+(voiceOn?'on':'')+'" data-act="voice"></button></div>'
   +'<div class="tog"><div><b>Bildschirm bei Aufnahme anlassen</b><div class="hint" style="margin:2px 0 0">Aus spart Akku. Die Aufzeichnung läuft auch bei gesperrtem Bildschirm weiter. Im Tacho und bei Navigation bleibt er immer an.</div></div><button class="sw '+(LS.get('keepon',false)?'on':'')+'" data-act="keeptgl"></button></div>'
@@ -1357,6 +1358,7 @@ function settingsHTML(){
   +'<div class="sec"><h2>Intro</h2></div><div class="tog"><div><b>Intro beim Start</b><div class="hint" style="margin:2px 0 0">Kurze Animation beim Öffnen der App</div></div><button class="sw '+(LS.get('intro',true)?'on':'')+'" data-act="introtgl"></button></div><div class="row"><button class="btn g f" data-act="intro">Intro ansehen</button><button class="btn g f" data-act="onbshow">Einführung ansehen</button></div><div class="row"><button class="btn g f" data-act="newsshow">Neuigkeiten ansehen</button></div>'
   +'<div class="sec"><h2>Kartenstil</h2></div><div class="chips">'+Object.keys(STYLES).map(k=>'<button class="chip '+(S.base===k?'on':'')+'" data-act="base" data-v="'+k+'">'+STYLES[k].n+'</button>').join('')+'</div>'
   +'<div class="tog"><div><b>Angesehene Karten merken</b><div class="hint" style="margin:2px 0 0">Kartenausschnitte, die du ansiehst, bleiben für unterwegs ohne Netz gespeichert (bis '+AUTOMAX.toLocaleString('de-DE')+' Kacheln). Löschen im Reiter Offline.</div></div><button class="sw '+(LS.get('autocache',true)?'on':'')+'" data-act="autoctgl"></button></div>'
+  +offlineHTML()
   +'<div class="sec"><h2>Daten</h2></div><div class="row"><button class="btn g f" data-act="exportall">Sicherung exportieren</button><button class="btn g f" data-act="importall">Sicherung importieren</button></div>'
   +'<p class="hint">Die Sicherung enthält Touren, Offline-Regionen (ohne Kacheln), Einstellungen und auf Wunsch die Fotos (bis 12 MB).</p>'
   +'<div class="row"><button class="btn d" data-act="wipe">Alle Touren löschen</button></div>'
@@ -1364,9 +1366,9 @@ function settingsHTML(){
 }
 function offlineHTML(){
   const reg=LS.get('regions',[]);
-  let h='<div class="ph"><h1>Offline</h1></div>';
+  let h='<div class="sec" id="offsec"><h2>Offline-Karten</h2></div>';
   h+='<div class="tog"><div><b>Offline-Modus</b><div class="hint" style="margin:2px 0 0">Nur gespeicherte Karten nutzen, kein Datenverbrauch</div></div><button class="sw '+(S.offline?'on':'')+'" data-act="offtgl"></button></div>';
-  h+='<div class="sec"><h2>Meine Karten</h2><span class="hint" id="tcount"></span></div>';
+  h+='<p class="hint" style="margin-top:12px">Meine Karten · <span id="tcount"></span></p>';
   h+=reg.length?reg.map(r=>'<div class="rc" style="margin-bottom:10px"><b>'+esc(r.name)+'</b><small>'+STYLES[r.style].n+' · '+nf(r.km||0,0)+' km² · bis Stufe '+r.z+' · '+r.tiles+' Kacheln · '+new Date(r.date).toLocaleDateString('de-DE')+'</small><div class="row"><button class="btn sm g" data-act="regshow" data-id="'+r.id+'">'+ic('map',16)+' Anzeigen</button><button class="btn sm d" data-act="regdel" data-id="'+r.id+'">Löschen</button></div></div>').join(''):'<p class="hint">Noch keine Offline-Karten gespeichert.</p>';
   h+='<div class="row"><button class="btn p f" data-act="offsel">'+ic('dl',20)+' Neue Karte herunterladen</button></div>';
   h+='<p class="hint" style="margin-top:16px">Gespeicherte Touren (inklusive Wegbeschreibung) funktionieren immer offline. Neue Routen berechnen und Touren in der Nähe suchen braucht Internet. Bitte nur überschaubare Gebiete laden, die Kartenserver sind kostenlose Angebote.</p>';
@@ -1457,8 +1459,8 @@ document.addEventListener('click',e=>{
     case 'allnear':S.lm='near';S.view='list';S.sh='half';setTab('tours');break;
     case 'mine':S.lm='mine';S.view='list';S.sh='half';setTab('tours');break;
     case 'toach':{const e2=$('#ach');if(e2)e2.scrollIntoView({behavior:'smooth'})}break;
-    case 'tooff':setTab('offline');break;
-    case 'settings':S.pv='settings';render();break;
+    case 'tooff':setTab('settings');setTimeout(()=>{const e=document.getElementById('offsec');if(e)e.scrollIntoView()},60);break;
+    case 'settings':setTab('settings');break;
     case 'profback':S.pv='main';render();break;
     case 'savesettings':cfg.name=$('#s_name').value.trim()||'Ich';cfg.goal=Math.max(1,Math.round(+$('#s_goal').value||20));cfg.key=$('#s_key').value.trim();LS.set('name',cfg.name);LS.set('goal',cfg.goal);LS.set('orskey',cfg.key);toast('Gespeichert');break;
     case 'voice':voiceOn=!voiceOn;LS.set('voice',voiceOn);render();if(voiceOn)say('Sprachansage an');break;
@@ -1471,7 +1473,7 @@ document.addEventListener('click',e=>{
     case 'exportall':exportAll();break;
     case 'importall':$('#bakin').click();break;
     case 'wipe':dlg({t:'Wirklich ALLE Touren löschen?',msg:'Alle '+tours().length+' Touren samt Fotos und Notizen werden gelöscht. Das lässt sich nicht rückgängig machen.',ok:'Alles löschen',danger:1}).then(v=>{if(!v)return;idbClear('photos');idbClear('tours');TOURS=[];render()});break;
-    case 'offsel':S.offSel=true;S.tab='offline';render();break;
+    case 'offsel':S.offSel=true;S.tab='settings';render();break;
     case 'offcancel':dl.cancel=true;S.offSel=false;render();break;
     case 'dlgo':dlStart();break;
     case 'dlstop':dl.cancel=true;break;
@@ -1514,6 +1516,6 @@ try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().
 setTab('home');
 if(LS.get('intro',true))showIntro();else{const e=document.getElementById('intro');if(e)e.style.display='none';afterIntro()}
 locate(true);
-if(!cfg.key)setTimeout(()=>toast('Tipp: Im Profil unter ⚙ den OpenRouteService-Key eintragen'),1200);
+if(!cfg.key)setTimeout(()=>toast('Tipp: In den Einstellungen den kostenlosen Schlüssel für die Routenplanung holen (heigit.org)'),1200);
 loadTours().then(()=>{render();TOURS.filter(t=>t.hcTry).forEach(t=>HC.tour(t));return recRecover()}).catch(()=>{});
 window.addEventListener('resize',()=>{if(!isPage()&&S.tab==='tours')drawElev();placeFrame()});

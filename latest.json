@@ -1,11 +1,11 @@
 {
   "app": "Tourwerk",
   "package": "de.hitzler.tourwerk",
-  "version": "3.10",
-  "versionCode": 40,
-  "url": "https://raw.githubusercontent.com/catcar727/tourwerk/main/apk/tourwerk-3.10-release.apk",
+  "version": "3.11",
+  "versionCode": 41,
+  "url": "https://raw.githubusercontent.com/catcar727/tourwerk/main/apk/tourwerk-3.11-release.apk",
   "size": 156623,
-  "sha256": "0631e064b4c3347ebb8fd91034d42268d84b828a102cca6bf2a2d4f9d3097a11",
+  "sha256": "9cb5ef82f5bec5e7cad0029734a495e9801e2a6f8ab5e050ab98a0982489ec23",
   "date": "2026-12-06",
-  "notes": "Tourwerk 3.10\n- Einstellungen: Knopf „Schlüssel holen“ öffnet die Registrierung für den openrouteservice-Schlüssel\n- Routenplanung nutzt die neue Adresse von openrouteservice (seit 3.9)"
+  "notes": "Tourwerk 3.11\n- Einstellungen haben einen eigenen Reiter in der unteren Leiste\n- Offline-Karten sind jetzt ein Abschnitt in den Einstellungen\n- Hinweise zum Routing-Schlüssel verweisen auf die Einstellungen und heigit.org"
 }
