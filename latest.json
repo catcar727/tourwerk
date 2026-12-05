@@ -1,11 +1,11 @@
 {
   "app": "Tourwerk",
   "package": "de.hitzler.tourwerk",
-  "version": "3.8",
-  "versionCode": 38,
-  "url": "https://raw.githubusercontent.com/catcar727/tourwerk/main/apk/tourwerk-3.8-release.apk",
+  "version": "3.9",
+  "versionCode": 39,
+  "url": "https://raw.githubusercontent.com/catcar727/tourwerk/main/apk/tourwerk-3.9-release.apk",
   "size": 156623,
-  "sha256": "e194af73318d703e49dff74a89699a77a1b11ca838d105dd0fa32e6d01f5b4d1",
-  "date": "2026-12-05",
-  "notes": "Tourwerk 3.8\n- Aufzeichnung läuft im Android-Dienst, auch bei gesperrtem Bildschirm\n- Sprachansage der Navigation funktioniert jetzt\n- Touren in größerem Speicher, bisherige werden übernommen\n- Erst speichern, dann Name: keine verlorene Tour mehr beim Beenden\n- Schritte von Handy und Smartwatch über Health Connect (Einstellungen)\n- Angesehene Karten bleiben offline gespeichert\n- Touren in der Nähe: letzter Stand bei überlasteten Servern\n- Nach dem Update öffnet sich Tourwerk wieder von selbst"
+  "sha256": "af57ae6194316aa96da16e02abb0de34c8187cf28fb480926ab14e10de2609ed",
+  "date": "2026-12-06",
+  "notes": "Tourwerk 3.9\n- Routenplanung läuft wieder: openrouteservice ist auf eine neue Adresse umgezogen\n- Schlüssel gibt es jetzt kostenlos unter account.heigit.org, vorhandene gelten weiter"
 }

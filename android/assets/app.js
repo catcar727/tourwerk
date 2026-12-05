@@ -304,7 +304,7 @@ async function calcRoute(){
   if(!cfg.key){S.busy=false;S.err='Bitte im Profil unter Einstellungen den OpenRouteService-Key eintragen.';renderSheet();return}
   const my=++_seq;
   try{
-    const r=await fx('https://api.openrouteservice.org/v2/directions/'+SP(S.sport).ors+'/geojson',{method:'POST',headers:{'Authorization':cfg.key,'Content-Type':'application/json','Accept':'application/geo+json'},body:JSON.stringify({coordinates:S.wps.map(w=>[+w.lng.toFixed(6),+w.lat.toFixed(6)]),elevation:true,instructions:true,language:'de',units:'m'})},20000);
+    const r=await fx('https://api.heigit.org/openrouteservice/v2/directions/'+SP(S.sport).ors+'/geojson',{method:'POST',headers:{'Authorization':cfg.key,'Content-Type':'application/json','Accept':'application/geo+json'},body:JSON.stringify({coordinates:S.wps.map(w=>[+w.lng.toFixed(6),+w.lat.toFixed(6)]),elevation:true,instructions:true,language:'de',units:'m'})},20000);
     const j=await r.json().catch(()=>({}));
     if(my!==_seq)return;
     if(!r.ok)throw new Error((j.error&&(j.error.message||j.error))||('Fehler '+r.status));
@@ -397,7 +397,7 @@ function chain(ways){
 }
 async function addEle(c){
   const pts=thin(c,1900);if(!cfg.key||pts.length<2)return pts;
-  try{const r=await fx('https://api.openrouteservice.org/elevation/line',{method:'POST',headers:{'Authorization':cfg.key,'Content-Type':'application/json'},body:JSON.stringify({format_in:'geojson',format_out:'geojson',geometry:{type:'LineString',coordinates:pts.map(p=>[+(+p[1]).toFixed(6),+(+p[0]).toFixed(6)])}})},20000);
+  try{const r=await fx('https://api.heigit.org/openelevationservice/v0/line',{method:'POST',headers:{'Authorization':cfg.key,'Content-Type':'application/json'},body:JSON.stringify({format_in:'geojson',format_out:'geojson',geometry:{type:'LineString',coordinates:pts.map(p=>[+(+p[1]).toFixed(6),+(+p[0]).toFixed(6)])}})},20000);
     if(!r.ok)throw 0;const j=await r.json();return j.geometry.coordinates.map(x=>[x[1],x[0],x[2]||0])}catch(e){return pts}
 }
 async function openNear(id){
@@ -1012,7 +1012,7 @@ function renderPage(){
   if(S.tab==='offline')idbCount('tiles').then(n=>{const e=$('#tcount');if(e)e.textContent=(n||0)+' Kacheln · ~'+Math.round((n||0)*.02)+' MB'});
 }
 /* ---------- Home-Ring: Wochenziel / aktuelle km / Tacho ---------- */
-const APP_VER='3.8';
+const APP_VER='3.9';
 /* ---------- Intro (9:16, Linie zeichnet sich, Ring schließt sich um die Route) ---------- */
 /* ---------- Einführung (Diashow beim ersten Start, später unter Einstellungen) ---------- */
 const OB_STROKE='fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"';
@@ -1031,7 +1031,8 @@ const NEWS=[
  ['deine touren sind sicherer','Touren liegen in einem größeren Speicher, deine bisherigen wurden übernommen. Beim Beenden wird zuerst gespeichert und dann nach dem Namen gefragt. Die Sicherung kann jetzt auch Fotos enthalten.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M100 24l56 22v44c0 40-26 68-56 86-30-18-56-46-56-86V46z"/><path d="M74 100l18 18 36-40" stroke="#5fd38a" stroke-width="1.8"/></svg>','3.7'],
  ['updates und netz','Nach einem Update öffnet sich Tourwerk wieder von selbst. „Touren in der Nähe“ zeigt bei überlasteten Servern den letzten Stand, und Routing und Wetter hängen bei schlechtem Netz nicht mehr.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M148 100a48 48 0 1 1-14-34"/><path d="M150 44v26h-26" stroke="#5fd38a"/><path d="M100 76v28l18 12"/></svg>','3.7'],
  ['schritte von der uhr','Tourwerk kann die Schritte jetzt aus Health Connect lesen, also von Handy und Smartwatch zusammen und ohne Doppelzählung. Einschalten unter Profil ⚙.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><rect x="68" y="62" width="64" height="76" rx="16"/><path d="M80 62l6-30h28l6 30M80 138l6 30h28l6-30"/><path d="M86 106c6-14 12 8 18-6s8-2 12-10" stroke="#5fd38a" stroke-width="1.8"/></svg>','3.8'],
- ['karten merken, ring wechselt','Kartenausschnitte, die du ansiehst, bleiben jetzt automatisch für unterwegs gespeichert. Der Ring auf Home hat den neuen Modus „Wechselnd“, und die Zurück-Taste schließt zuerst offene Fenster.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M30 60l46-20 48 20 46-20v100l-46 20-48-20-46 20z"/><path d="M76 40v100M124 60v100"/><circle cx="150" cy="150" r="26" stroke="#5fd38a" stroke-dasharray="110 54" fill="#000"/></svg>','3.8']
+ ['karten merken, ring wechselt','Kartenausschnitte, die du ansiehst, bleiben jetzt automatisch für unterwegs gespeichert. Der Ring auf Home hat den neuen Modus „Wechselnd“, und die Zurück-Taste schließt zuerst offene Fenster.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M30 60l46-20 48 20 46-20v100l-46 20-48-20-46 20z"/><path d="M76 40v100M124 60v100"/><circle cx="150" cy="150" r="26" stroke="#5fd38a" stroke-dasharray="110 54" fill="#000"/></svg>','3.8'],
+ ['routenplanung läuft wieder','Der Routing-Dienst openrouteservice ist auf eine neue Adresse umgezogen, die alte wurde abgeschaltet. Tourwerk nutzt jetzt die neue. Den kostenlosen Schlüssel bekommst du unter account.heigit.org, ein vorhandener gilt weiter.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M30 150C60 90 90 170 120 110S160 60 172 50" stroke-width="1.6"/><circle cx="30" cy="150" r="5" stroke="#5fd38a"/><circle cx="172" cy="50" r="5" fill="#fff"/></svg>','3.9']
 ];
 let onbI=0,ONBS=[];
 function onbDone(){LS.set('onb',true);LS.set('seenver',APP_VER);const e=document.getElementById('onb');if(e){e.hidden=true;e.innerHTML=''}}
@@ -1344,7 +1345,7 @@ function settingsHTML(){
   return '<div class="ph"><button class="back" data-act="profback">'+ic('back',20)+'</button><h1 style="flex:1;margin-left:12px">Einstellungen</h1></div>'
   +'<div class="fld"><label>Anzeigename</label><input class="t" id="s_name" value="'+esc(cfg.name)+'"></div>'
   +'<div class="fld"><label>Wochenziel (km)</label><input class="t" id="s_goal" type="number" min="1" value="'+cfg.goal+'"></div>'
-  +'<div class="fld"><label>OpenRouteService-API-Key (kostenlos auf openrouteservice.org, bleibt nur auf diesem Gerät)</label><input class="t" id="s_key" value="'+esc(cfg.key)+'" autocomplete="off"></div>'
+  +'<div class="fld"><label>OpenRouteService-API-Key (kostenlos unter account.heigit.org, bleibt nur auf diesem Gerät)</label><input class="t" id="s_key" value="'+esc(cfg.key)+'" autocomplete="off"></div>'
   +'<div class="row"><button class="btn p f" data-act="savesettings">Speichern</button></div>'
   +'<div class="tog"><span>🔊 Sprachansage bei Navigation</span><button class="sw '+(voiceOn?'on':'')+'" data-act="voice"></button></div>'
   +'<div class="tog"><div><b>Bildschirm bei Aufnahme anlassen</b><div class="hint" style="margin:2px 0 0">Aus spart Akku. Die Aufzeichnung läuft auch bei gesperrtem Bildschirm weiter. Im Tacho und bei Navigation bleibt er immer an.</div></div><button class="sw '+(LS.get('keepon',false)?'on':'')+'" data-act="keeptgl"></button></div>'
@@ -1358,7 +1359,7 @@ function settingsHTML(){
   +'<div class="sec"><h2>Daten</h2></div><div class="row"><button class="btn g f" data-act="exportall">Sicherung exportieren</button><button class="btn g f" data-act="importall">Sicherung importieren</button></div>'
   +'<p class="hint">Die Sicherung enthält Touren, Offline-Regionen (ohne Kacheln), Einstellungen und auf Wunsch die Fotos (bis 12 MB).</p>'
   +'<div class="row"><button class="btn d" data-act="wipe">Alle Touren löschen</button></div>'
-  +'<p class="hint" style="margin-top:20px">Tourwerk '+APP_VER+' · Ruhepol-Design · Karten © OpenStreetMap-Mitwirkende, OpenTopoMap, CyclOSM, Esri · Routing & Höhen: openrouteservice.org · Touren & Sehenswürdigkeiten: Overpass API</p>';
+  +'<p class="hint" style="margin-top:20px">Tourwerk '+APP_VER+' · Ruhepol-Design · Karten © OpenStreetMap-Mitwirkende, OpenTopoMap, CyclOSM, Esri · Routing & Höhen: openrouteservice (HeiGIT) · Touren & Sehenswürdigkeiten: Overpass API</p>';
 }
 function offlineHTML(){
   const reg=LS.get('regions',[]);
