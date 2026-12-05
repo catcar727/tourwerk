@@ -1,11 +1,11 @@
 {
   "app": "Tourwerk",
   "package": "de.hitzler.tourwerk",
-  "version": "3.9",
-  "versionCode": 39,
-  "url": "https://raw.githubusercontent.com/catcar727/tourwerk/main/apk/tourwerk-3.9-release.apk",
+  "version": "3.10",
+  "versionCode": 40,
+  "url": "https://raw.githubusercontent.com/catcar727/tourwerk/main/apk/tourwerk-3.10-release.apk",
   "size": 156623,
-  "sha256": "af57ae6194316aa96da16e02abb0de34c8187cf28fb480926ab14e10de2609ed",
+  "sha256": "0631e064b4c3347ebb8fd91034d42268d84b828a102cca6bf2a2d4f9d3097a11",
   "date": "2026-12-06",
-  "notes": "Tourwerk 3.9\n- Routenplanung läuft wieder: openrouteservice ist auf eine neue Adresse umgezogen\n- Schlüssel gibt es jetzt kostenlos unter account.heigit.org, vorhandene gelten weiter"
+  "notes": "Tourwerk 3.10\n- Einstellungen: Knopf „Schlüssel holen“ öffnet die Registrierung für den openrouteservice-Schlüssel\n- Routenplanung nutzt die neue Adresse von openrouteservice (seit 3.9)"
 }

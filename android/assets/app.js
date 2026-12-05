@@ -1012,7 +1012,7 @@ function renderPage(){
   if(S.tab==='offline')idbCount('tiles').then(n=>{const e=$('#tcount');if(e)e.textContent=(n||0)+' Kacheln · ~'+Math.round((n||0)*.02)+' MB'});
 }
 /* ---------- Home-Ring: Wochenziel / aktuelle km / Tacho ---------- */
-const APP_VER='3.9';
+const APP_VER='3.10';
 /* ---------- Intro (9:16, Linie zeichnet sich, Ring schließt sich um die Route) ---------- */
 /* ---------- Einführung (Diashow beim ersten Start, später unter Einstellungen) ---------- */
 const OB_STROKE='fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"';
@@ -1346,6 +1346,7 @@ function settingsHTML(){
   +'<div class="fld"><label>Anzeigename</label><input class="t" id="s_name" value="'+esc(cfg.name)+'"></div>'
   +'<div class="fld"><label>Wochenziel (km)</label><input class="t" id="s_goal" type="number" min="1" value="'+cfg.goal+'"></div>'
   +'<div class="fld"><label>OpenRouteService-API-Key (kostenlos unter account.heigit.org, bleibt nur auf diesem Gerät)</label><input class="t" id="s_key" value="'+esc(cfg.key)+'" autocomplete="off"></div>'
+  +'<div class="row"><button class="btn g f" data-act="getkey">Schlüssel holen (öffnet account.heigit.org)</button></div>'
   +'<div class="row"><button class="btn p f" data-act="savesettings">Speichern</button></div>'
   +'<div class="tog"><span>🔊 Sprachansage bei Navigation</span><button class="sw '+(voiceOn?'on':'')+'" data-act="voice"></button></div>'
   +'<div class="tog"><div><b>Bildschirm bei Aufnahme anlassen</b><div class="hint" style="margin:2px 0 0">Aus spart Akku. Die Aufzeichnung läuft auch bei gesperrtem Bildschirm weiter. Im Tacho und bei Navigation bleibt er immer an.</div></div><button class="sw '+(LS.get('keepon',false)?'on':'')+'" data-act="keeptgl"></button></div>'
@@ -1464,6 +1465,7 @@ document.addEventListener('click',e=>{
     case 'autoctgl':LS.set('autocache',!LS.get('autocache',true));render();break;
     case 'hctgl':{const st=HC.state();if(!st){toast('Health Connect gibt es erst ab Android 14');break}
       HC.on=!HC.on;LS.set('hc',HC.on);if(HC.on&&st===1){try{TW.hcAsk()}catch(e){}}else if(HC.on)HC.refresh(true);render()}break;
+    case 'getkey':{const u='https://account.heigit.org/signup';if(NATIVE)location.href=u;else window.open(u,'_blank')}break; // die Android-Hülle öffnet fremde Adressen im Browser
     case 'keeptgl':LS.set('keepon',!LS.get('keepon',false));wl.sync();render();break;
     case 'newsshow':showNews(true);break;
     case 'exportall':exportAll();break;
