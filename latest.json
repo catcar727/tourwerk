@@ -1,11 +1,11 @@
 {
   "app": "Tourwerk",
   "package": "de.hitzler.tourwerk",
-  "version": "3.12",
-  "versionCode": 42,
-  "url": "https://raw.githubusercontent.com/catcar727/tourwerk/main/apk/tourwerk-3.12-release.apk",
+  "version": "3.13",
+  "versionCode": 43,
+  "url": "https://raw.githubusercontent.com/catcar727/tourwerk/main/apk/tourwerk-3.13-release.apk",
   "size": 156623,
-  "sha256": "9735a0fdb33dac8ebe41b179553fcb88765ac6ad7b51cc5459b5db56e9b76b33",
+  "sha256": "5462f7630c237b44461ec087703663d67d6c1acd919166faa0064513fbb67dd0",
   "date": "2026-12-06",
-  "notes": "Tourwerk 3.12\n- Routenplanung funktioniert sofort: der Schlüssel für den Routing-Dienst ist eingebaut\n- Ein eigener Schlüssel in den Einstellungen bleibt möglich und hat Vorrang"
+  "notes": "Tourwerk 3.13\n- Quellenangabe für Routing und Höhendaten so, wie es die Nutzungsbedingungen von HeiGIT verlangen (Einstellungen, ganz unten)"
 }

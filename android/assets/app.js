@@ -1015,7 +1015,7 @@ function renderPage(){
   if(S.tab==='settings')idbCount('tiles').then(n=>{const e=$('#tcount');if(e)e.textContent=(n||0)+' Kacheln · ~'+Math.round((n||0)*.02)+' MB'});
 }
 /* ---------- Home-Ring: Wochenziel / aktuelle km / Tacho ---------- */
-const APP_VER='3.12';
+const APP_VER='3.13';
 /* ---------- Intro (9:16, Linie zeichnet sich, Ring schließt sich um die Route) ---------- */
 /* ---------- Einführung (Diashow beim ersten Start, später unter Einstellungen) ---------- */
 const OB_STROKE='fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"';
@@ -1366,7 +1366,7 @@ function settingsHTML(){
   +'<div class="sec"><h2>Daten</h2></div><div class="row"><button class="btn g f" data-act="exportall">Sicherung exportieren</button><button class="btn g f" data-act="importall">Sicherung importieren</button></div>'
   +'<p class="hint">Die Sicherung enthält Touren, Offline-Regionen (ohne Kacheln), Einstellungen und auf Wunsch die Fotos (bis 12 MB).</p>'
   +'<div class="row"><button class="btn d" data-act="wipe">Alle Touren löschen</button></div>'
-  +'<p class="hint" style="margin-top:20px">Tourwerk '+APP_VER+' · Ruhepol-Design · Karten © OpenStreetMap-Mitwirkende, OpenTopoMap, CyclOSM, Esri · Routing & Höhen: openrouteservice (HeiGIT) · Touren & Sehenswürdigkeiten: Overpass API</p>';
+  +'<p class="hint" style="margin-top:20px">Tourwerk '+APP_VER+' · Ruhepol-Design · Karten © OpenStreetMap-Mitwirkende, OpenTopoMap, CyclOSM, Esri · Routing: © openrouteservice von HeiGIT | Daten von OpenStreetMap (Ergebnisse unter CC-BY-SA 4.0) · Höhen: © openelevationservice by HeiGIT | Data by srtm.csi.cgiar.org · Touren & Sehenswürdigkeiten: Overpass API</p>';
 }
 function offlineHTML(){
   const reg=LS.get('regions',[]);
