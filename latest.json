@@ -1,11 +1,11 @@
 {
   "app": "Tourwerk",
   "package": "de.hitzler.tourwerk",
-  "version": "3.7",
-  "versionCode": 37,
-  "url": "https://raw.githubusercontent.com/catcar727/tourwerk/main/apk/tourwerk-3.7-release.apk",
-  "size": 152527,
-  "sha256": "4951aac09d3725c012cb1b1608ee76c77867c455f81fce90b1fa40cf168427cb",
+  "version": "3.8",
+  "versionCode": 38,
+  "url": "https://raw.githubusercontent.com/catcar727/tourwerk/main/apk/tourwerk-3.8-release.apk",
+  "size": 156623,
+  "sha256": "e194af73318d703e49dff74a89699a77a1b11ca838d105dd0fa32e6d01f5b4d1",
   "date": "2026-12-05",
-  "notes": "Tourwerk 3.7\n- Aufzeichnung läuft im Android-Dienst, auch bei gesperrtem Bildschirm\n- Sprachansage der Navigation funktioniert jetzt\n- Touren in größerem Speicher, bisherige werden übernommen\n- Beim Beenden wird erst gespeichert, dann nach dem Namen gefragt\n- Sicherung auf Wunsch mit Fotos\n- Touren in der Nähe: letzter Stand bei überlasteten Servern\n- Nach dem Update öffnet sich Tourwerk wieder von selbst"
+  "notes": "Tourwerk 3.8\n- Aufzeichnung läuft im Android-Dienst, auch bei gesperrtem Bildschirm\n- Sprachansage der Navigation funktioniert jetzt\n- Touren in größerem Speicher, bisherige werden übernommen\n- Erst speichern, dann Name: keine verlorene Tour mehr beim Beenden\n- Schritte von Handy und Smartwatch über Health Connect (Einstellungen)\n- Angesehene Karten bleiben offline gespeichert\n- Touren in der Nähe: letzter Stand bei überlasteten Servern\n- Nach dem Update öffnet sich Tourwerk wieder von selbst"
 }

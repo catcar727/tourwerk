@@ -105,6 +105,9 @@ const idbDel=(s,keys)=>idb(s,'readwrite',o=>{keys.forEach(k=>o.delete(k))});
 const idbCount=s=>idb(s,'readonly',o=>o.count());
 const idbClear=s=>idb(s,'readwrite',o=>o.clear());
 
+/* Angesehene Kartenausschnitte automatisch merken (bis AUTOMAX Kacheln), damit sie später auch ohne Netz da sind */
+const AUTOMAX=8000;let tileN=Infinity;idbCount('tiles').then(n=>{tileN=n||0});
+const autoCache=()=>LS.get('autocache',true)&&tileN<AUTOMAX;
 const CachedLayer=L.TileLayer.extend({
   initialize(style){const st=STYLES[style];this._st=st.cache||style;L.TileLayer.prototype.initialize.call(this,st.u,{maxZoom:19,maxNativeZoom:st.max,subdomains:st.s||'abc',attribution:st.att,className:st.cls||''})},
   createTile(c,done){
@@ -113,7 +116,11 @@ const CachedLayer=L.TileLayer.extend({
     idbGet('tiles',key).then(b=>{
       if(b){const u=URL.createObjectURL(b);img.onload=()=>{URL.revokeObjectURL(u);done(null,img)};img.onerror=e=>done(e,img);img.src=u}
       else if(S.offline)setTimeout(()=>done(new Error('offline'),img),0);
-      else{img.onload=()=>done(null,img);img.onerror=e=>done(e,img);img.src=url}
+      else{
+        const direct=()=>{img.onload=()=>done(null,img);img.onerror=e=>done(e,img);img.src=url};
+        if(!autoCache()){direct();return}
+        fx(url,null,15000).then(r=>{if(!r.ok)throw 0;return r.blob()}).then(bl=>{tileN++;idbPut('tiles',key,bl);const u=URL.createObjectURL(bl);img.onload=()=>{URL.revokeObjectURL(u);done(null,img)};img.onerror=e=>done(e,img);img.src=u}).catch(direct);
+      }
     });
     return img;
   }
@@ -198,10 +205,24 @@ const stepc={b:0,_n:0,s:[],
   resume(n){this.b=this.tot()-(n||0);this.s=[]},
   stop(){this._n=Math.max(0,this.tot()-this.b);return this._n},
   cad(){const n=this.n,t=Date.now(),s=this.s;s.push([t,n]);while(s.length>1&&t-s[0][0]>20000)s.shift();const a=s[0];return t-a[0]>=8000?Math.round((n-a[1])/((t-a[0])/60000)):0}};
+/* Health Connect (Android 14+): Schritte von Handy UND Smartwatch, von Android bereits ohne Doppelzählung zusammengeführt */
+const HC={on:LS.get('hc',false),today:null,week:null,t:0,cb:{},k:0,
+  state(){try{return NATIVE&&TW.hcState?TW.hcState():0}catch(e){return 0}}, // 0 nicht verfügbar, 1 nicht erlaubt, 2 erlaubt
+  ok(){return this.on&&this.state()===2},
+  q(from,to){return new Promise(res=>{if(!this.ok()){res(null);return}const id='h'+(++this.k);this.cb[id]=res;setTimeout(()=>{if(this.cb[id]){delete this.cb[id];res(null)}},6000);try{TW.hcSteps(from,to,id)}catch(e){delete this.cb[id];res(null)}})},
+  async refresh(force){if(!this.ok()||(!force&&Date.now()-this.t<60000))return;this.t=Date.now();
+    const d0=new Date();d0.setHours(0,0,0,0);const now=Date.now(),a=await this.q(d0.getTime(),now),b=await this.q(weekStart(now),now);
+    if(a!=null)this.today=a;if(b!=null)this.week=b;if(S.tab==='home'&&!page.hidden&&(a!=null||b!=null)){const e=document.querySelector('#page .steps');if(e)e.outerHTML=stepsHome()}},
+  /* Schritte einer Tour: der höhere Wert aus Handy-Zähler und Health Connect, nie die Summe */
+  async tour(t){if(!this.ok()||!t||t.kind!=='rec')return;const end=t.date+(t.el||t.dur||0)*1000,v=await this.q(t.date,end);
+    patchTour(t.id,x=>{if(v!=null&&v>(x.stepCount||0))x.stepCount=v;if(Date.now()-end>3*36e5)delete x.hcTry;else x.hcTry=1})}};
+window.onHc=(id,v)=>{const f=HC.cb[id];if(f){delete HC.cb[id];f(v<0?null:v)}};
+window.onHcPerm=()=>{if(HC.on&&HC.state()!==2){HC.on=false;LS.set('hc',false);toast('Health Connect wurde nicht erlaubt')}else if(HC.on){toast('Health Connect verbunden');HC.refresh(true)}render()};
 const fmtSteps=n=>Math.round(n||0).toLocaleString('de-DE');
 function stepsHome(){
-  let today=0,week=0;if(NATIVE)try{today=TW.stepsToday();week=TW.stepsWeek()}catch(e){}
-  return '<div class="steps"><div><i>schritte heute</i><b id="h_steps">'+fmtSteps(today)+'</b></div><div><i>diese woche</i><b>'+fmtSteps(week)+'</b></div><small>Schrittzähler des Handys</small></div>';
+  let today=0,week=0,src='Schrittzähler des Handys';if(NATIVE)try{today=TW.stepsToday();week=TW.stepsWeek()}catch(e){}
+  if(HC.ok()){HC.refresh();if(HC.today!=null||HC.week!=null){if(HC.today!=null)today=HC.today;if(HC.week!=null)week=HC.week;src='Health Connect · Handy und Smartwatch'}}
+  return '<div class="steps"><div><i>schritte heute</i><b id="h_steps">'+fmtSteps(today)+'</b></div><div><i>diese woche</i><b>'+fmtSteps(week)+'</b></div><small>'+src+'</small></div>';
 }
 
 /* ---------- Touren-Speicher ---------- */
@@ -497,6 +518,7 @@ async function recStop(){
   const nm=await dlg({t:'Tour gespeichert',msg:fmtKm(t.dist)+' km · '+fmtT(t.dur)+'. Wie soll sie heißen?',input:t.name,ok:'Übernehmen',no:'Name behalten'});
   if(nm&&nm.trim()&&nm.trim()!==t.name){patchTour(t.id,x=>{x.name=nm.trim()});render()}
   showDone(findTour(t.id)||t);
+  HC.tour(findTour(t.id));
 }
 function recCb(p,quiet){
   if(rec.st!=='run')return;
@@ -990,7 +1012,7 @@ function renderPage(){
   if(S.tab==='offline')idbCount('tiles').then(n=>{const e=$('#tcount');if(e)e.textContent=(n||0)+' Kacheln · ~'+Math.round((n||0)*.02)+' MB'});
 }
 /* ---------- Home-Ring: Wochenziel / aktuelle km / Tacho ---------- */
-const APP_VER='3.7';
+const APP_VER='3.8';
 /* ---------- Intro (9:16, Linie zeichnet sich, Ring schließt sich um die Route) ---------- */
 /* ---------- Einführung (Diashow beim ersten Start, später unter Einstellungen) ---------- */
 const OB_STROKE='fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"';
@@ -1007,7 +1029,9 @@ const NEWS=[
  ['zuverlässiger unterwegs','Die Aufzeichnung läuft jetzt im Android-Dienst und damit auch bei gesperrtem Bildschirm. Der Bildschirm muss dafür nicht mehr anbleiben, das spart Akku. Höhenmeter werden geglättet gezählt.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><rect x="62" y="24" width="76" height="152" rx="12"/><path d="M78 120c10-30 18 14 28-12s12-8 18-20" stroke="#5fd38a" stroke-width="1.8"/><circle cx="100" cy="158" r="4"/><path d="M88 36h24"/></svg>','3.7'],
  ['navigation spricht','Die Sprachansage nutzt jetzt die Sprachausgabe von Android und ist damit in der App wirklich zu hören.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M50 84h26l34-28v88l-34-28H50z"/><path d="M128 78a30 30 0 0 1 0 44M144 62a52 52 0 0 1 0 76" stroke="#e8b04b"/></svg>','3.7'],
  ['deine touren sind sicherer','Touren liegen in einem größeren Speicher, deine bisherigen wurden übernommen. Beim Beenden wird zuerst gespeichert und dann nach dem Namen gefragt. Die Sicherung kann jetzt auch Fotos enthalten.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M100 24l56 22v44c0 40-26 68-56 86-30-18-56-46-56-86V46z"/><path d="M74 100l18 18 36-40" stroke="#5fd38a" stroke-width="1.8"/></svg>','3.7'],
- ['updates und netz','Nach einem Update öffnet sich Tourwerk wieder von selbst. „Touren in der Nähe“ zeigt bei überlasteten Servern den letzten Stand, und Routing und Wetter hängen bei schlechtem Netz nicht mehr.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M148 100a48 48 0 1 1-14-34"/><path d="M150 44v26h-26" stroke="#5fd38a"/><path d="M100 76v28l18 12"/></svg>','3.7']
+ ['updates und netz','Nach einem Update öffnet sich Tourwerk wieder von selbst. „Touren in der Nähe“ zeigt bei überlasteten Servern den letzten Stand, und Routing und Wetter hängen bei schlechtem Netz nicht mehr.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M148 100a48 48 0 1 1-14-34"/><path d="M150 44v26h-26" stroke="#5fd38a"/><path d="M100 76v28l18 12"/></svg>','3.7'],
+ ['schritte von der uhr','Tourwerk kann die Schritte jetzt aus Health Connect lesen, also von Handy und Smartwatch zusammen und ohne Doppelzählung. Einschalten unter Profil ⚙.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><rect x="68" y="62" width="64" height="76" rx="16"/><path d="M80 62l6-30h28l6 30M80 138l6 30h28l6-30"/><path d="M86 106c6-14 12 8 18-6s8-2 12-10" stroke="#5fd38a" stroke-width="1.8"/></svg>','3.8'],
+ ['karten merken, ring wechselt','Kartenausschnitte, die du ansiehst, bleiben jetzt automatisch für unterwegs gespeichert. Der Ring auf Home hat den neuen Modus „Wechselnd“, und die Zurück-Taste schließt zuerst offene Fenster.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M30 60l46-20 48 20 46-20v100l-46 20-48-20-46 20z"/><path d="M76 40v100M124 60v100"/><circle cx="150" cy="150" r="26" stroke="#5fd38a" stroke-dasharray="110 54" fill="#000"/></svg>','3.8']
 ];
 let onbI=0,ONBS=[];
 function onbDone(){LS.set('onb',true);LS.set('seenver',APP_VER);const e=document.getElementById('onb');if(e){e.hidden=true;e.innerHTML=''}}
@@ -1034,11 +1058,12 @@ function showIntro(){
   e.onclick=introHide;introT=setTimeout(introHide,5200);
 }
 let ringMode=LS.get('ringmode','auto'); // auto = Wochenziel, bei laufender Aufnahme aktuelle km
-const RING_NAMES={auto:'Automatisch',km:'Aktuelle km',speed:'Tacho',goal:'Wochenziel'};
-function ringGps(){if(S.tab!=='home')return;if(ringMode==='km'||ringMode==='speed')tachoOn();else if(rec.st==='idle')tachoOff()}
+const RING_NAMES={auto:'Automatisch',km:'Aktuelle km',speed:'Tacho',goal:'Wochenziel',rot:'Wechselnd (alle 5 s)'};
+const ringEff=()=>ringMode==='auto'?(rec.st!=='idle'?'km':'goal'):ringMode==='rot'?['km','speed','goal'][Math.floor(Date.now()/5000)%3]:ringMode;
+function ringGps(){if(S.tab!=='home')return;if(ringMode==='km'||ringMode==='speed'||ringMode==='rot')tachoOn();else if(rec.st==='idle')tachoOff()}
 function ringCard(){
   const ws=weekStart(Date.now()),wk=done().filter(t=>t.date>=ws),wkm=wk.reduce((s,t)=>s+(t.dist||0),0)/1000,C=2*Math.PI*40;
-  const recOn=rec.st!=='idle',m=ringMode==='auto'?(recOn?'km':'goal'):ringMode;
+  const recOn=rec.st!=='idle',m=ringEff();
   const fresh=!!T.ts&&Date.now()-T.ts<6000,sport=recOn?rec.sport:S.sport;
   let pr,big,unit='',t1,t2,t3;
   if(m==='goal'){pr=Math.min(1,wkm/(cfg.goal||1));big=Math.round(pr*100)+'%';t1='Wochenziel';t2=nf(wkm,1)+' von '+cfg.goal+' km';t3=wk.length+' Aktivität'+(wk.length===1?'':'en')+' diese Woche'}
@@ -1054,7 +1079,7 @@ function ringCard(){
    +'<div><small style="color:var(--mut)">'+t1+'</small><h3>'+t2+'</h3><span class="hint">'+t3+'</span><span class="hint" style="opacity:.55;display:block">Ring antippen: '+RING_NAMES[ringMode]+'</span></div></div>'
    +'<div class="row"><button class="btn p f" data-act="gorec">Aufnahme starten</button><button class="btn g f" data-act="goal">Ziel ändern</button></div></div>';
 }
-setInterval(()=>{if(S.tab!=='home'||S.offSel||page.hidden)return;const m=ringMode==='auto'?(rec.st!=='idle'?'km':'goal'):ringMode;if(m==='goal')return;const e=document.getElementById('ringcard');if(e)e.outerHTML=ringCard()},1000);
+setInterval(()=>{if(S.tab!=='home'||S.offSel||page.hidden)return;const m=ringEff();if(m==='goal'&&ringMode!=='rot')return;const e=document.getElementById('ringcard');if(e)e.outerHTML=ringCard()},1000);
 /* ---------- Wetter (Open-Meteo, kostenlos, ohne Key) ---------- */
 /* --- Wetter-Look aus WetterWerk 3.3 (WMO-Texte, Linien-Icons) --- */
 const WMO = {0:['Klar','☀️','🌙'],1:['Überwiegend klar','🌤️','🌙'],2:['Teils bewölkt','⛅','☁️'],3:['Bedeckt','☁️','☁️'],
@@ -1323,11 +1348,13 @@ function settingsHTML(){
   +'<div class="row"><button class="btn p f" data-act="savesettings">Speichern</button></div>'
   +'<div class="tog"><span>🔊 Sprachansage bei Navigation</span><button class="sw '+(voiceOn?'on':'')+'" data-act="voice"></button></div>'
   +'<div class="tog"><div><b>Bildschirm bei Aufnahme anlassen</b><div class="hint" style="margin:2px 0 0">Aus spart Akku. Die Aufzeichnung läuft auch bei gesperrtem Bildschirm weiter. Im Tacho und bei Navigation bleibt er immer an.</div></div><button class="sw '+(LS.get('keepon',false)?'on':'')+'" data-act="keeptgl"></button></div>'
+  +'<div class="tog"><div><b>Schritte von Smartwatch und Handy</b><div class="hint" style="margin:2px 0 0">'+(HC.state()?'Liest die Schritte aus Health Connect. Dort landen auch die Schritte deiner Uhr, wenn z. B. Samsung Health mit Health Connect verbunden ist. Nichts wird doppelt gezählt.'+(HC.on&&HC.state()===1?' Erlaubnis fehlt noch – Schalter aus- und wieder einschalten.':''):'Health Connect gibt es erst ab Android 14.')+'</div></div><button class="sw '+(HC.on&&HC.state()?'on':'')+'" data-act="hctgl"></button></div>'
   +'<div class="sec"><h2>Feedback</h2></div><div class="row"><button class="btn g f" data-act="feedback">Feedback senden</button></div>'
   +'<div class="sec"><h2>Updates</h2></div><div class="tog"><div><b>Beim Öffnen nach Updates suchen</b><div class="hint" style="margin:2px 0 0">Prüft bei GitHub, ob eine neue Version da ist</div></div><button class="sw '+(LS.get('autoupd',true)?'on':'')+'" data-act="updtgl"></button></div><div class="row"><button class="btn g f" data-act="updnow">Jetzt nach Updates suchen</button></div>'+(LS.get('updlog',null)?'<p class="hint">Letzte Prüfung '+new Date(LS.get('updlog').t).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' · installiert '+APP_VER+' · '+esc(LS.get('updlog').r)+'</p>':'')
   +'<div class="sec"><h2>Teilen</h2></div><div class="tog"><div><b>GPX-Datei teilen</b><div class="hint" style="margin:2px 0 0">Zeigt „GPX teilen“ im Teilen-Fenster der Touren</div></div><button class="sw '+(gpxOn()?'on':'')+'" data-act="gpxtgl"></button></div>'
   +'<div class="sec"><h2>Intro</h2></div><div class="tog"><div><b>Intro beim Start</b><div class="hint" style="margin:2px 0 0">Kurze Animation beim Öffnen der App</div></div><button class="sw '+(LS.get('intro',true)?'on':'')+'" data-act="introtgl"></button></div><div class="row"><button class="btn g f" data-act="intro">Intro ansehen</button><button class="btn g f" data-act="onbshow">Einführung ansehen</button></div><div class="row"><button class="btn g f" data-act="newsshow">Neuigkeiten ansehen</button></div>'
   +'<div class="sec"><h2>Kartenstil</h2></div><div class="chips">'+Object.keys(STYLES).map(k=>'<button class="chip '+(S.base===k?'on':'')+'" data-act="base" data-v="'+k+'">'+STYLES[k].n+'</button>').join('')+'</div>'
+  +'<div class="tog"><div><b>Angesehene Karten merken</b><div class="hint" style="margin:2px 0 0">Kartenausschnitte, die du ansiehst, bleiben für unterwegs ohne Netz gespeichert (bis '+AUTOMAX.toLocaleString('de-DE')+' Kacheln). Löschen im Reiter Offline.</div></div><button class="sw '+(LS.get('autocache',true)?'on':'')+'" data-act="autoctgl"></button></div>'
   +'<div class="sec"><h2>Daten</h2></div><div class="row"><button class="btn g f" data-act="exportall">Sicherung exportieren</button><button class="btn g f" data-act="importall">Sicherung importieren</button></div>'
   +'<p class="hint">Die Sicherung enthält Touren, Offline-Regionen (ohne Kacheln), Einstellungen und auf Wunsch die Fotos (bis 12 MB).</p>'
   +'<div class="row"><button class="btn d" data-act="wipe">Alle Touren löschen</button></div>'
@@ -1386,7 +1413,7 @@ document.addEventListener('click',e=>{
     case 'mapmin':S.sh='min';if(S.tab==='tacho')S.tab='rec';render();break;
     case 'tacho':S.sh='half';render();break;
     case 'hr':hrConnect();break;
-    case 'ringmode':{const o=['auto','km','speed','goal'];ringMode=o[(o.indexOf(ringMode)+1)%4];LS.set('ringmode',ringMode);ringGps();render();toast('Ring: '+RING_NAMES[ringMode])}break;
+    case 'ringmode':{const o=['auto','km','speed','goal','rot'];ringMode=o[(o.indexOf(ringMode)+1)%o.length];LS.set('ringmode',ringMode);ringGps();render();toast('Ring: '+RING_NAMES[ringMode])}break;
     case 'tophotos':if(S.tab!=='profile')setTab('profile');S.pv='photos';render();break;
     case 'pdel':{const tid=b.dataset.tid;dlg({t:'Foto löschen?',ok:'Löschen',danger:1}).then(v=>{if(!v)return;patchTour(tid,t=>{t.photos=(t.photos||[]).filter(x=>x!=id)});idbDel('photos',[id]);render()})}break;
     case 'tshare':{const t=findTour(id);if(t)sharePhotos(t)}break;
@@ -1433,6 +1460,9 @@ document.addEventListener('click',e=>{
     case 'profback':S.pv='main';render();break;
     case 'savesettings':cfg.name=$('#s_name').value.trim()||'Ich';cfg.goal=Math.max(1,Math.round(+$('#s_goal').value||20));cfg.key=$('#s_key').value.trim();LS.set('name',cfg.name);LS.set('goal',cfg.goal);LS.set('orskey',cfg.key);toast('Gespeichert');break;
     case 'voice':voiceOn=!voiceOn;LS.set('voice',voiceOn);render();if(voiceOn)say('Sprachansage an');break;
+    case 'autoctgl':LS.set('autocache',!LS.get('autocache',true));render();break;
+    case 'hctgl':{const st=HC.state();if(!st){toast('Health Connect gibt es erst ab Android 14');break}
+      HC.on=!HC.on;LS.set('hc',HC.on);if(HC.on&&st===1){try{TW.hcAsk()}catch(e){}}else if(HC.on)HC.refresh(true);render()}break;
     case 'keeptgl':LS.set('keepon',!LS.get('keepon',false));wl.sync();render();break;
     case 'newsshow':showNews(true);break;
     case 'exportall':exportAll();break;
@@ -1444,7 +1474,7 @@ document.addEventListener('click',e=>{
     case 'dlstop':dl.cancel=true;break;
     case 'regshow':{const r=LS.get('regions',[]).find(x=>x.id==id);if(r){setBase(r.style);S.view='list';setTab('tours');map.fitBounds([[r.b[0],r.b[1]],[r.b[2],r.b[3]]])}}break;
     case 'regdel':dlg({t:'Offline-Karte löschen?',ok:'Löschen',danger:1}).then(v=>{if(v)delRegion(id)});break;
-    case 'tilesclear':dlg({t:'Alle Offline-Kacheln löschen?',ok:'Löschen',danger:1}).then(v=>{if(v)idbClear('tiles').then(()=>{LS.set('regions',[]);render()})});break;
+    case 'tilesclear':dlg({t:'Alle Offline-Kacheln löschen?',ok:'Löschen',danger:1}).then(v=>{if(v)idbClear('tiles').then(()=>{tileN=0;LS.set('regions',[]);render()})});break;
   }
 });
 
@@ -1482,5 +1512,5 @@ setTab('home');
 if(LS.get('intro',true))showIntro();else{const e=document.getElementById('intro');if(e)e.style.display='none';afterIntro()}
 locate(true);
 if(!cfg.key)setTimeout(()=>toast('Tipp: Im Profil unter ⚙ den OpenRouteService-Key eintragen'),1200);
-loadTours().then(()=>{render();return recRecover()}).catch(()=>{});
+loadTours().then(()=>{render();TOURS.filter(t=>t.hcTry).forEach(t=>HC.tour(t));return recRecover()}).catch(()=>{});
 window.addEventListener('resize',()=>{if(!isPage()&&S.tab==='tours')drawElev();placeFrame()});

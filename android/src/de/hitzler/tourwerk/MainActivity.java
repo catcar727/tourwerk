@@ -137,6 +137,7 @@ public class MainActivity extends Activity implements SensorEventListener {
   boolean hasLoc() { return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED; }
 
   @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+    if (code == 12) { js("window.onHcPerm&&onHcPerm()"); return; }
     if (geoCb != null) { geoCb.invoke(geoOrigin, hasLoc(), false); geoCb = null; }
     if (code == 11 && sm != null) {
       Sensor st = sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);
@@ -199,6 +200,34 @@ public class MainActivity extends Activity implements SensorEventListener {
       TrackService.logging = false;
       getSharedPreferences("trk", MODE_PRIVATE).edit().putBoolean("log", false).apply();
       TrackService.clear(MainActivity.this);
+    }
+    /** Health Connect (ab Android 14): 0 = nicht verfügbar, 1 = nicht erlaubt, 2 = erlaubt. */
+    @JavascriptInterface public int hcState() {
+      if (Build.VERSION.SDK_INT < 34) return 0;
+      try { if (getSystemService(android.health.connect.HealthConnectManager.class) == null) return 0; } catch (Throwable e) { return 0; }
+      return checkSelfPermission(android.health.connect.HealthPermissions.READ_STEPS) == PackageManager.PERMISSION_GRANTED ? 2 : 1;
+    }
+    @JavascriptInterface public void hcAsk() {
+      if (Build.VERSION.SDK_INT < 34) return;
+      runOnUiThread(() -> { try { requestPermissions(new String[]{android.health.connect.HealthPermissions.READ_STEPS}, 12); } catch (Exception e) {} });
+    }
+    /** Schritte im Zeitraum (ms); Android führt Handy und Uhr selbst ohne Doppelzählung zusammen. Antwort über onHc(id, wert), -1 bei Fehler. */
+    @JavascriptInterface public void hcSteps(long from, long to, String id) {
+      final String cb = id.replaceAll("[^A-Za-z0-9]", "");
+      if (Build.VERSION.SDK_INT < 34 || to <= from) { js("onHc('" + cb + "',-1)"); return; }
+      try {
+        android.health.connect.HealthConnectManager m = getSystemService(android.health.connect.HealthConnectManager.class);
+        android.health.connect.AggregateRecordsRequest<Long> rq = new android.health.connect.AggregateRecordsRequest.Builder<Long>(
+            new android.health.connect.TimeInstantRangeFilter.Builder().setStartTime(java.time.Instant.ofEpochMilli(from)).setEndTime(java.time.Instant.ofEpochMilli(to)).build())
+          .addAggregationType(android.health.connect.datatypes.StepsRecord.STEPS_COUNT_TOTAL).build();
+        m.aggregate(rq, getMainExecutor(), new android.os.OutcomeReceiver<android.health.connect.AggregateRecordsResponse<Long>, android.health.connect.HealthConnectException>() {
+          @Override public void onResult(android.health.connect.AggregateRecordsResponse<Long> r) {
+            Long v = r.get(android.health.connect.datatypes.StepsRecord.STEPS_COUNT_TOTAL);
+            js("onHc('" + cb + "'," + (v == null ? 0 : v) + ")");
+          }
+          @Override public void onError(android.health.connect.HealthConnectException e) { js("onHc('" + cb + "',-1)"); }
+        });
+      } catch (Throwable e) { js("onHc('" + cb + "',-1)"); }
     }
     @JavascriptInterface public void say(String t) { speak(t); }
     @JavascriptInterface public void sayStop() { runOnUiThread(() -> { ttsPending = null; try { if (tts != null) tts.stop(); } catch (Exception e) {} }); }
