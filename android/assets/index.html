@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 fill=%22%23000%22/%3E%3Cpath d=%22M44.7 13.6A22 22 0 1 0 50.4 19.3%22 fill=%22none%22 stroke=%22%23fff%22 stroke-width=%223.5%22 stroke-linecap=%22round%22/%3E%3Ccircle cx=%2249%22 cy=%2215%22 r=%223.6%22 fill=%22%23fff%22/%3E%3C/svg%3E">
+<title>Tourwerk</title>
+<link rel="stylesheet" href="leaflet.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="map"></div>
+<div id="frame" hidden></div>
+<div id="top">
+  <div class="spill"><span id="i_s"></span><input id="q" placeholder="Ort suchen" autocomplete="off"><span class="sep"></span><button class="pp" data-act="plannew" id="b_plan"></button></div>
+  <div id="sr"></div>
+  <div id="frow"></div>
+</div>
+<div id="side">
+  <button class="fab" data-act="offtgl" id="f_off" title="Offline-Modus"></button>
+  <button class="fab" data-act="locate" id="f_loc" title="Mein Standort"></button>
+  <button class="fab" data-act="layers" id="f_lay" title="Kartenstil"></button>
+</div>
+<div id="layerbox" hidden></div>
+<div id="nav" hidden><div id="nv_i">↑</div><div><div id="nv_t"></div><div id="nv_s"></div></div><button class="x" data-act="navx">✕</button></div>
+<button id="mapbtn" data-act="mapbtn" hidden></button>
+<div id="sheet"></div>
+<div id="page" hidden></div>
+<nav id="tabs"></nav>
+<div id="intro"></div>
+<div id="onb" hidden></div>
+<div id="done" hidden data-act="dclose"></div>
+<div id="fb" hidden><div class="fbc"><div class="fbh"><h3>feedback</h3><button class="icb" id="fbClose" aria-label="Schließen">✕</button></div>
+<p class="hint">Kurz antippen, optional ein Satz dazu – dann über das Teilen-Menü senden.</p>
+<label>Art</label><div class="chips" id="fbType"></div>
+<label>Bereich</label><div class="chips" id="fbArea"></div>
+<label>Bewertung</label><div class="fbrate" id="fbRate"></div>
+<label>Schnell auswählen</label><div class="chips" id="fbQuick"></div>
+<textarea id="fbText" rows="3" placeholder="Beschreibung, was dir aufgefallen ist …"></textarea>
+<div class="tog"><div><b>Geräteinfos anhängen</b><div class="hint" style="margin:2px 0 0" id="fbDevInfo"></div></div><button class="sw on" id="fbDev"></button></div>
+<div class="row"><button class="btn p f" id="fbSend">Teilen</button></div></div></div>
+<div id="upd" hidden><div class="usb"><h3 id="updT"></h3><p class="hint" id="updS"></p><pre id="updN"></pre><div class="ubar" id="updBar" hidden><i id="updF"></i></div><p class="hint" id="updSt"></p><div class="row"><button class="btn g f" id="updX">Später</button><button class="btn p f" id="updGo">Jetzt installieren</button></div></div></div>
+<div id="toast"></div>
+<input type="file" id="gpxin" accept=".gpx,.xml,application/gpx+xml,text/xml" hidden>
+<input type="file" id="photoin" accept="image/*" multiple hidden><input type="file" id="cardin" accept="image/*" hidden><input type="file" id="photocam" accept="image/*" capture="environment" hidden>
+<input type="file" id="bakin" accept=".json,application/json" hidden>
+<script src="leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
