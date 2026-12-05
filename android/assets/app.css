@@ -428,3 +428,13 @@ body #sheet.tacho{top:0;left:0;right:0;width:auto;bottom:var(--tabh);max-height:
 .logo svg{flex:none}
 .dk{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.92) saturate(.35)}
 .leaflet-container{background:#0b0b0b}
+
+/* ===== Dialog ===== */
+#dlg{position:fixed;inset:0;z-index:6000;background:rgba(0,0,0,.72);display:flex;align-items:flex-end;justify-content:center}
+#dlg[hidden]{display:none}
+#dlg .dbox{width:100%;max-width:520px;background:#000;border:1px solid #222;border-bottom:0;border-radius:22px 22px 0 0;padding:22px 18px calc(18px + env(safe-area-inset-bottom));animation:dUp .3s ease-out}
+#dlg h3{margin:0 0 6px;font-weight:300;font-size:21px}
+#dlg p{margin:0 0 14px;color:var(--mut);font-size:14px;line-height:1.45}
+#dlg input.t{width:100%;margin:6px 0 4px}
+#upd .tog{margin:8px 0 2px;padding:10px 0;cursor:pointer}
+#onb .tg{display:block;font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:#5fd38a;margin-bottom:8px}

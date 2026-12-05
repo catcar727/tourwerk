@@ -2,6 +2,19 @@
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[<&>"]/g,c=>({'<':'&lt;','&':'&amp;','>':'&gt;','"':'&quot;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem('tw_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('tw_'+k,JSON.stringify(v));return true}catch(e){toast('Speicher voll – alte Touren löschen');return false}},del(k){try{localStorage.removeItem('tw_'+k)}catch(e){}}};
+let _dlgRes=null;
+/* Eigener Dialog statt prompt()/confirm(): liefert Text (bei Eingabe), true oder null (abgebrochen) */
+function dlg(o){return new Promise(res=>{const e=$('#dlg');if(_dlgRes)_dlgRes(null);_dlgRes=res;
+  e.innerHTML='<div class="dbox"><h3>'+esc(o.t)+'</h3>'+(o.msg?'<p>'+esc(o.msg)+'</p>':'')+(o.input!=null?'<input class="t" id="dlgIn" '+(o.num?'type="number" inputmode="decimal" ':'')+'value="'+esc(o.input)+'">':'')
+   +'<div class="row"><button class="btn g f" id="dlgNo">'+esc(o.no||'Abbrechen')+'</button><button class="btn '+(o.danger?'d':'p')+' f" id="dlgOk">'+esc(o.ok||'OK')+'</button></div></div>';
+  e.hidden=false;const fin=v=>{if(_dlgRes!==res)return;e.hidden=true;e.innerHTML='';_dlgRes=null;res(v)};
+  $('#dlgNo').onclick=()=>fin(null);$('#dlgOk').onclick=()=>fin(o.input!=null?$('#dlgIn').value:true);
+  e.onclick=ev=>{if(ev.target===e)fin(null)};
+  const i=$('#dlgIn');if(i){i.onkeydown=ev=>{if(ev.key==='Enter')fin(i.value)};setTimeout(()=>{try{i.focus();i.select()}catch(x){}},80)}})}
+function dlgClose(){if(!_dlgRes)return false;const r=_dlgRes;_dlgRes=null;$('#dlg').hidden=true;$('#dlg').innerHTML='';r(null);return true}
+/* fetch mit Zeitlimit und verständlichen Fehlertexten */
+function fx(url,opt,ms){const ac=new AbortController(),to=setTimeout(()=>ac.abort(),ms||15000);
+  return fetch(url,Object.assign({},opt||{},{signal:ac.signal})).then(r=>{clearTimeout(to);return r},e=>{clearTimeout(to);throw new Error(e&&e.name==='AbortError'?'Zeitüberschreitung':'keine Verbindung')})}
 let _tt;function toast(m){const e=$('#toast');e.textContent=m;e.classList.add('on');clearTimeout(_tt);_tt=setTimeout(()=>e.classList.remove('on'),3400)}
 
 /* ---------- Icons ---------- */
@@ -83,10 +96,10 @@ const weekStart=d=>{const x=new Date(d);x.setHours(0,0,0,0);x.setDate(x.getDate(
 function defName(s){return SP(s).tn+' am '+new Date().toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'})}
 function parseLen(s){const m=String(s||'').replace(',','.').match(/\d+(\.\d+)?/);return m?+m[0]*1000:null}
 
-/* ---------- IndexedDB: Kacheln & Fotos ---------- */
-let _db;function db(){return _db||(_db=new Promise((res,rej)=>{const r=indexedDB.open('tourwerk',2);r.onupgradeneeded=()=>{const d=r.result;['tiles','photos'].forEach(n=>{if(!d.objectStoreNames.contains(n))d.createObjectStore(n)})};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}))}
+/* ---------- IndexedDB: Kacheln, Fotos, Touren, Entwurf ---------- */
+let _db;function db(){return _db||(_db=new Promise((res,rej)=>{const r=indexedDB.open('tourwerk',3);r.onupgradeneeded=()=>{const d=r.result;['tiles','photos','tours','kv'].forEach(n=>{if(!d.objectStoreNames.contains(n))d.createObjectStore(n)})};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}))}
 const idb=(st,mode,fn)=>db().then(d=>new Promise(res=>{const t=d.transaction(st,mode),q=fn(t.objectStore(st));t.oncomplete=()=>res(q?(q.result===undefined?null:q.result):true);t.onerror=t.onabort=()=>res(null)})).catch(()=>null);
-const idbGet=(s,k)=>(typeof k==='string'&&k.startsWith('dp'))?demoPhotoBlob(k):idb(s,'readonly',o=>o.get(k)); // DEMO-DATEN (Demo-Fotos)
+const idbGet=(s,k)=>idb(s,'readonly',o=>o.get(k));
 const idbPut=(s,k,v)=>idb(s,'readwrite',o=>o.put(v,k));
 const idbDel=(s,keys)=>idb(s,'readwrite',o=>{keys.forEach(k=>o.delete(k))});
 const idbCount=s=>idb(s,'readonly',o=>o.count());
@@ -109,15 +122,14 @@ const OVP=['https://overpass-api.de/api/interpreter','https://overpass.private.c
 async function overpass(q){
   let last=null;
   for(let k=0;k<OVP.length;k++){
-    const i=(ovpI+k)%OVP.length,ac=new AbortController(),to=setTimeout(()=>ac.abort(),22000);
-    try{const r=await fetch(OVP[i],{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q),signal:ac.signal});clearTimeout(to);
+    const i=(ovpI+k)%OVP.length;
+    try{const r=await fx(OVP[i],{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q)},15000);
       if(!r.ok){last=new Error('Overpass '+r.status);continue}
       const j=await r.json();ovpI=i;return j}
-    catch(e){clearTimeout(to);last=e}
+    catch(e){last=e}
   }
-  throw new Error(last&&/^Overpass 5/.test(last.message)?'Kartenserver überlastet – gleich nochmal versuchen':(last&&last.message)||'keine Verbindung');
+  throw new Error(last&&/^Overpass (5|429)/.test(last.message)?'Kartenserver überlastet':(last&&last.message)||'keine Verbindung');
 }
-
 /* ---------- Karte ---------- */
 const map=L.map('map',{zoomControl:false}).setView(LS.get('view',[48.78,9.18]),LS.get('zoom',11));
 map.attributionControl.setPrefix(false);
@@ -136,11 +148,28 @@ let hovMk=null,posMk=null,posAcc=null;
 /* ---------- GPS ---------- */
 let _ge=0;
 const geo={id:null,subs:new Set(),
-  start(cb){if(!navigator.geolocation){toast('Kein GPS verfügbar (HTTPS nötig)');return false}
-    this.subs.add(cb);
-    if(this.id==null)this.id=navigator.geolocation.watchPosition(p=>{updatePos(p);this.subs.forEach(f=>f(p))},e=>{if(e.code!==3&&Date.now()-_ge>30000){_ge=Date.now();toast('GPS: '+(['','Zugriff verweigert','nicht verfügbar'][e.code]||e.message))}},{enableHighAccuracy:true,maximumAge:1000,timeout:30000});
-    return true},
-  stop(cb){this.subs.delete(cb);if(!this.subs.size&&this.id!=null){navigator.geolocation.clearWatch(this.id);this.id=null}}};
+  nat(){return NATIVE&&svc.n>0}, // Android-Dienst liefert die Positionen (läuft auch bei gesperrtem Bildschirm)
+  sync(){const want=this.subs.size>0&&!this.nat();
+    if(want&&this.id==null&&navigator.geolocation)this.id=navigator.geolocation.watchPosition(p=>this.emit(p),e=>{if(e.code!==3&&Date.now()-_ge>30000){_ge=Date.now();toast('GPS: '+(['','Zugriff verweigert','nicht verfügbar'][e.code]||e.message))}},{enableHighAccuracy:true,maximumAge:1000,timeout:30000});
+    else if(!want&&this.id!=null){navigator.geolocation.clearWatch(this.id);this.id=null}},
+  emit(p){updatePos(p);this.subs.forEach(f=>f(p))},
+  start(cb){if(!NATIVE&&!navigator.geolocation){toast('Kein GPS verfügbar (HTTPS nötig)');return false}this.subs.add(cb);this.sync();return true},
+  stop(cb){this.subs.delete(cb);this.sync()}};
+/* Vordergrunddienst der Android-Hülle: mode 0 = nur Ortung (Navigation), 1 = Aufnahme fortsetzen, 2 = neue Aufnahme */
+const svc={n:0,on(mode){this.n++;if(NATIVE)try{TW.track(true,mode||0)}catch(e){}geo.sync()},off(){this.n=Math.max(0,this.n-1);if(!this.n&&NATIVE)try{TW.track(false,0)}catch(e){}geo.sync()}};
+const fixPos=a=>({coords:{latitude:a[1],longitude:a[2],altitude:a[3],accuracy:a[4],speed:a[5],heading:a[6],altitudeAccuracy:a[8],baro:a[9]},timestamp:a[7]});
+/* Holt alle Positionen nach, die der Dienst gesammelt hat, während die Oberfläche pausiert war */
+function drainFix(all){
+  if(!NATIVE)return;let got=0;
+  for(;;){let arr;try{arr=JSON.parse(TW.fixes(rec.seq))}catch(e){break}
+    if(!arr||!arr.length)break;
+    for(let i=0;i<arr.length;i++){const a=arr[i];rec.seq=a[0];if(all||i<arr.length-1||arr.length>=5000)recCb(fixPos(a),true);else geo.emit(fixPos(a))}
+    got+=arr.length;if(arr.length<5000)break}
+  if(got>1){recLine.setLatLngs(rec.pts.map(p=>[p[0],p[1]]));if(rec.st!=='idle')draftSave()}
+}
+window.onFix=a=>{if(!geo.nat())return;
+  if(rec.st!=='idle'){if(a[0]<=rec.seq)return;if(a[0]>rec.seq+1){drainFix();return}rec.seq=a[0]}
+  geo.emit(fixPos(a))};
 function updatePos(p){
   const ll=[p.coords.latitude,p.coords.longitude];S.pos=ll;
   if(!posMk){posMk=L.marker(ll,{icon:L.divIcon({className:'',html:'<div class="me"></div>',iconSize:[20,20],iconAnchor:[10,10]}),interactive:false,zIndexOffset:1000}).addTo(map);posAcc=L.circle(ll,{radius:p.coords.accuracy,color:'#fff',weight:1,fillOpacity:.08,interactive:false}).addTo(map)}
@@ -148,117 +177,54 @@ function updatePos(p){
   if(S.follow&&!isPage())map.setView(ll,Math.max(map.getZoom(),16),{animate:true});
 }
 const NATIVE=!!window.TW; /* APK: Brücke zur Android-Hülle */
-const wl={n:0,lock:null,on(){this.n++;if(NATIVE)try{TW.keepOn(true)}catch(e){}this.req()},off(){this.n=Math.max(0,this.n-1);if(!this.n&&NATIVE)try{TW.keepOn(false)}catch(e){}if(!this.n&&this.lock){this.lock.release().catch(()=>{});this.lock=null}},async req(){try{if(this.n&&'wakeLock' in navigator&&!this.lock){this.lock=await navigator.wakeLock.request('screen');this.lock.addEventListener('release',()=>{this.lock=null})}}catch(e){}}};
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)wl.req()});
+/* Bildschirm wach halten: bei Navigation und im Tacho immer, bei der Aufnahme nur wenn eingestellt */
+const wl={cur:false,lock:null,on(){this.sync()},off(){this.sync()},
+  sync(){const w=nav.on||S.tab==='tacho'||(rec.st!=='idle'&&LS.get('keepon',false));if(w===this.cur)return;this.cur=w;
+    if(NATIVE){try{TW.keepOn(w)}catch(e){}return}
+    if(w)this.req();else if(this.lock){this.lock.release().catch(()=>{});this.lock=null}},
+  async req(){try{if(this.cur&&'wakeLock' in navigator&&!this.lock){this.lock=await navigator.wakeLock.request('screen');this.lock.addEventListener('release',()=>{this.lock=null})}}catch(e){}}};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){wl.req();if(NATIVE&&rec.st!=='idle')drainFix()}else if(rec.st!=='idle')draftSave()});
 function locate(silent){
   if(!navigator.geolocation){if(!silent)toast('Kein GPS verfügbar (HTTPS nötig)');return}
   if(!silent)toast('Suche Standort …');
   navigator.geolocation.getCurrentPosition(p=>{updatePos(p);if(!silent){S.follow=true;$('#f_loc').classList.add('on')}map.setView([p.coords.latitude,p.coords.longitude],Math.max(map.getZoom(),silent?12:15));if(isPage())render()},e=>{if(!silent)toast('Standort nicht verfügbar')},{enableHighAccuracy:true,timeout:15000,maximumAge:60000});
 }
 
-/* ===== DEMO-SCHRITTE: Anfang =====
-   Demo-Schrittzähler über den Bewegungssensor des Handys (nur während einer Aufnahme, nur bei offener App).
-   Entfernen: STEPS_DEMO auf false setzen ODER diesen Block und alle Zeilen mit „DEMO-SCHRITTE“ löschen. */
-const STEPS_DEMO=true;
-const stepDemo=STEPS_DEMO?{
-  _n:0,b:0,on:false,got:false,f:9.81,last:0,above:false,peak:0,times:[],
-  get n(){return NATIVE&&rec.st!=='idle'?Math.max(0,TW.stepsTotal()-this.b):this._n},set n(v){this._n=v},
-  async start(){
-    if(NATIVE){this.b=TW.stepsTotal();this.got=true;return}
-    this.n=0;this.times=[];this.last=0;this.above=false;this.f=9.81;
-    this.got=false;
-    if(typeof DeviceMotionEvent==='undefined')return;
-    if(!this.on){window.addEventListener('devicemotion',this.h);this.on=true}
-    try{if(DeviceMotionEvent.requestPermission){const r=await DeviceMotionEvent.requestPermission();if(r!=='granted'&&!this.got)toast('Schritte (Demo): Bewegungssensor nicht freigegeben')}}catch(e){}
-  },
-  stop(){if(NATIVE){this._n=Math.max(0,TW.stepsTotal()-this.b);return this._n}if(this.on){window.removeEventListener('devicemotion',this.h);this.on=false}return this.n},
-  h(e){
-    const s=stepDemo,a=e.accelerationIncludingGravity;if(!a||a.x==null)return;s.got=true;if(rec.st!=='run')return;
-    const m=Math.sqrt(a.x*a.x+a.y*a.y+a.z*a.z);s.f=s.f*.9+m*.1;const d=m-s.f,now=Date.now();
-    if(!s.above&&d>1.2){s.above=true;s.peak=d}
-    else if(s.above){s.peak=Math.max(s.peak,d);if(d<.2){s.above=false;const dt=now-s.last;if(dt>260&&(dt<2200||!s.last)){s.n++;s.times.push(now);if(s.times.length>20)s.times.shift()}s.last=now}}
-  },
-  cadence(){const t=this.times;if(t.length<5||Date.now()-t[t.length-1]>3000)return 0;return Math.round((t.length-1)/((t[t.length-1]-t[0])/60000))}
-}:null;
+/* ---------- Schritte (Schrittzähler des Handys über die Android-Hülle) ---------- */
+const stepc={b:0,_n:0,s:[],
+  tot(){try{return NATIVE?+TW.stepsTotal():0}catch(e){return 0}},
+  get n(){return rec.st!=='idle'?Math.max(0,this.tot()-this.b):this._n},
+  start(){this.b=this.tot();this._n=0;this.s=[]},
+  resume(n){this.b=this.tot()-(n||0);this.s=[]},
+  stop(){this._n=Math.max(0,this.tot()-this.b);return this._n},
+  cad(){const n=this.n,t=Date.now(),s=this.s;s.push([t,n]);while(s.length>1&&t-s[0][0]>20000)s.shift();const a=s[0];return t-a[0]>=8000?Math.round((n-a[1])/((t-a[0])/60000)):0}};
 const fmtSteps=n=>Math.round(n||0).toLocaleString('de-DE');
 function stepsHome(){
-  const all=tours().filter(t=>t.stepCount),d0=new Date();d0.setHours(0,0,0,0);const ws=weekStart(Date.now());
-  const sum=f=>all.filter(f).reduce((s,t)=>s+t.stepCount,0)+(rec.st!=='idle'&&stepDemo?stepDemo.n:0);
-  let today=sum(t=>t.date>=d0.getTime()),week=sum(t=>t.date>=ws);if(NATIVE)try{today=TW.stepsToday();week=TW.stepsWeek()}catch(e){}
-  return '<div class="steps"><div><i>schritte heute</i><b id="h_steps">'+fmtSteps(today)+'</b></div><div><i>diese woche</i><b>'+fmtSteps(week)+'</b></div><small>'+(NATIVE?'Schrittzähler des Handys':'Demo · gezählt nur während Aufnahmen mit offener App')+'</small></div>';
+  let today=0,week=0;if(NATIVE)try{today=TW.stepsToday();week=TW.stepsWeek()}catch(e){}
+  return '<div class="steps"><div><i>schritte heute</i><b id="h_steps">'+fmtSteps(today)+'</b></div><div><i>diese woche</i><b>'+fmtSteps(week)+'</b></div><small>Schrittzähler des Handys</small></div>';
 }
-/* ===== DEMO-SCHRITTE: Ende ===== */
 
-/* ===== DEMO-DATEN: Anfang =====
-   Virtuelle Beispieldaten (Touren, Feed, Statistik, Offline-Karten, Tacho-Werte ohne GPS).
-   Sie werden NIE gespeichert und landen nicht in Sicherung/Export.
-   Entfernen: DEMO_DATA auf false setzen ODER diesen Block und alle Zeilen mit „DEMO-DATEN“ löschen. */
-const DEMO_DATA=true;
-const demoSet=DEMO_DATA?(()=>{
-  let sd=11;const rnd=()=>{sd=sd+0x6D2B79F5|0;let t=Math.imul(sd^sd>>>15,1|sd);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
-  // [Name, Sportart, Ort, Breite, Länge, Radius km, Höhenspiel m, Tage zurück, Uhrzeit, Art, Puls]
-  const spec=[
-   ['Abendrunde Schönbuch','run','Tübingen, Deutschland',48.55,9.05,1.6,60,1,18.5,'rec',152],
-   ['Rems-Radweg nach Schorndorf','bike','Waiblingen, Deutschland',48.83,9.32,7.5,90,3,10,'rec',134],
-   ['Rotenberg und Weinberge','hike','Stuttgart, Deutschland',48.78,9.25,3.4,210,5,9,'rec',118],
-   ['Feierabend am Neckar','road','Esslingen am Neckar, Deutschland',48.74,9.31,8.8,80,8,17.5,'rec',141],
-   ['Albtrauf Hossingen','hike','Meßstetten, Deutschland',48.20,8.97,4.6,330,11,8.5,'rec',124],
-   ['Waldrunde Solitude','run','Stuttgart, Deutschland',48.79,9.09,2.1,95,14,6.5,'rec',156],
-   ['Schurwald MTB','mtb','Plochingen, Deutschland',48.71,9.42,5.4,260,17,14,'rec',148],
-   ['Bodensee-Radrunde','bike','Friedrichshafen, Deutschland',47.65,9.48,12,70,22,9,'rec',129],
-   ['Teck Aufstieg','hike','Owen, Deutschland',48.58,9.45,4.1,380,28,9.5,'rec',130],
-   ['Remstal Gipfeltour','road','Schorndorf, Deutschland',48.80,9.53,10,240,35,8,'rec',144],
-   ['Geplant: Schönbuch Panorama','hike','Böblingen, Deutschland',48.66,9.01,5.2,190,2,12,'plan',0],
-   ['Geplant: Neckartal Radtour','bike','Tübingen, Deutschland',48.52,9.06,9,110,4,12,'plan',0]];
-  const tl=spec.map((q,i)=>{
-    const [name,sp,place,la,lo,R,A,ago,hr,kind,hrv]=q,v=SP(sp).v,ph1=rnd()*6.28,ph2=rnd()*6.28,e0=300+rnd()*200;
-    const n=Math.max(60,Math.round(2*Math.PI*R*1000/70)),c=[];
-    for(let k=0;k<=n;k++){const th=k/n*6.2832,r=R*(1+.22*Math.sin(2*th+ph1)+.1*Math.sin(3*th+ph2));
-      c.push([+(la+r*Math.sin(th)/111.32).toFixed(5),+(lo+r*Math.cos(th)/(111.32*Math.cos(la*Math.PI/180))).toFixed(5),+(e0+A*(.5+.5*Math.sin(th+ph1))+A*.12*Math.sin(6*th+ph2)).toFixed(1)])}
-    const st=stats(c),d=new Date();d.setDate(d.getDate()-ago);d.setHours(Math.floor(hr),Math.round(hr%1*60),0,0);
-    const t={id:d.getTime(),date:d.getTime(),name,kind,sport:sp,coords:c,dist:st.dist,asc:st.asc,desc:st.desc,place,demo:true,photos:[]};
-    if(kind==='rec'){
-      let tm=t.id,vm=0;const times=[tm];
-      for(let k=1;k<c.length;k++){const seg=st.cum[k]-st.cum[k-1],vv=v*(1+.22*Math.sin(k/18+i)+.08*Math.sin(k/5));tm+=seg/vv*1000;vm=Math.max(vm,vv);times.push(Math.round(tm))}
-      t.times=times;t.dur=(tm-t.id)/1000;t.el=t.dur*1.07;t.vmax=vm;t.hr=hrv;
-      if(sp==='hike'||sp==='run')t.stepCount=Math.round(t.dist*(sp==='run'?1.12:1.3));
-    }else{
-      t.dur=st.dist/v;t.steps=[];t.wps=[{lat:c[0][0],lng:c[0][1]},{lat:c[c.length>>1][0],lng:c[c.length>>1][1]},{lat:c[0][0],lng:c[0][1]}];
-    }
-    return t;
-  });
-  const D=x=>Date.now()-x*864e5;
-  const regions=[
-   {id:9100000000001,name:'Schönbuch (Demo)',style:'osm',b:[48.50,8.98,48.62,9.14],z:15,tiles:1920,km:156,date:D(6),demo:true},
-   {id:9100000000002,name:'Schwäbische Alb Ost (Demo)',style:'topo',b:[48.45,9.40,48.62,9.70],z:14,tiles:2410,km:452,date:D(19),demo:true}];
-  // Demo-Fotos (werden im Speicher erzeugt, nie abgelegt) und Notizen
-  const ph=[[2,['dp1','dp2','dp3'],'Nebel im Tal, oben schon Sonne.'],[4,['dp4','dp5','dp6'],'Steiler Aufstieg, dafür Aussicht bis zur Alb.'],[7,['dp7','dp8'],'Gegenwind am See, Rückweg mit Rückenwind.'],[8,['dp9','dp10'],'Mit Brotzeit am Gipfelkreuz.']];
-  ph.forEach(x=>{if(tl[x[0]]){tl[x[0]].photos=x[1];tl[x[0]].note=x[2]}});
-  return {tours:tl,regions};
-})():{tours:[],regions:[]};
-const demoRegions=()=>demoSet.regions;
-const demoPhotoCache={};
-function demoPhotoBlob(id){if(demoPhotoCache[id])return demoPhotoCache[id];return demoPhotoCache[id]=new Promise(res=>{const n=parseInt(id.slice(2))||1,cv=document.createElement('canvas');cv.width=1280;cv.height=960;const c=cv.getContext('2d');bgDraw(c,1280,960,[1,2,3,2,3,1][n%6],n*131);c.fillStyle='rgba(255,255,255,.55)';c.font='300 26px '+FONT;c.fillText('Demo-Foto '+n,34,926);cv.toBlob(b=>res(b),'image/jpeg',.85)})}
-/* Tacho ohne GPS-Signal: simulierte Werte, nur solange kein Fix vorliegt */
-function demoTachoFill(set,fresh,live){
-  if(!DEMO_DATA||fresh||!live)return;
-  const tt=Date.now()/1000,v=SP(S.sport).v,sp=v*(1+.15*Math.sin(tt/2.5));
-  set('t_main',kmhS(sp));set('t_sub','Pace '+paceOf(sp)+' min/km');set('m_spd',kmhS(sp)+' km/h');
-  set('t_avg',kmhS(v*.95));set('t_avgp',paceOf(v*.95));set('t_max',kmhS(v*1.5));set('t_dist',fmtKm(v*2040));set('t_tmov',fmtClock(2040));
-  set('r_t',fmtClock(2210));set('t_alt','412');set('t_aq','m · ±6 m');set('t_asc','184');set('t_desc','162');set('t_grade',nf(3.2*Math.sin(tt/9),1));
-  set('t_head','NO 52°');set('t_hsrc','Demo');set('t_hr','132');set('t_bat','76');set('t_pos','48.7758 9.1829');
-  const g=$('#t_gps');if(g){g.textContent='Demo-Werte · kein GPS-Signal';g.style.color='#8a8a8a'}
-}
-/* ===== DEMO-DATEN: Ende ===== */
 /* ---------- Touren-Speicher ---------- */
-const realTours=()=>LS.get('tours',[]);
-const tours=()=>DEMO_DATA?realTours().concat(demoSet.tours).sort((a,b)=>b.date-a.date):realTours(); // DEMO-DATEN
-const findTour=id=>tours().find(x=>x.id==id);
-function saveTour(t){const a=realTours();t.id=t.id||Date.now();t.date=t.date||t.id;const i=a.findIndex(x=>x.id==t.id);if(i>=0)a[i]=t;else a.unshift(t);return LS.set('tours',a)?t:null}
-function patchTour(id,f){const dt=demoSet.tours.find(x=>x.id==id);if(dt){f(dt);return dt} /* DEMO-DATEN */const a=realTours(),t=a.find(x=>x.id==id);if(!t)return;f(t);LS.set('tours',a);return t}
-function delTour(id){const di=demoSet.tours.findIndex(x=>x.id==id);if(di>=0){demoSet.tours.splice(di,1);return} /* DEMO-DATEN */const t=findTour(id);if(t&&t.photos)idbDel('photos',t.photos);LS.set('tours',realTours().filter(x=>x.id!=id))}
+let TOURS=[]; // im Speicher; dauerhaft in IndexedDB (Store „tours“, eine Tour pro Eintrag)
+const tours=()=>TOURS,realTours=tours;
+const findTour=id=>TOURS.find(x=>x.id==id);
+const tPut=t=>idbPut('tours',t.id,t).then(ok=>{if(!ok)toast('Tour konnte nicht gespeichert werden');return ok});
+function saveTour(t){t.id=t.id||Date.now();t.date=t.date||t.id;const i=TOURS.findIndex(x=>x.id==t.id);if(i>=0)TOURS[i]=t;else TOURS.unshift(t);TOURS.sort((a,b)=>b.date-a.date);tPut(t);return t}
+function patchTour(id,f){const t=findTour(id);if(!t)return;f(t);tPut(t);return t}
+function delTour(id){const t=findTour(id);if(!t)return;if(t.photos&&t.photos.length)idbDel('photos',t.photos);TOURS=TOURS.filter(x=>x.id!=id);idbDel('tours',[t.id])}
+/* Lädt die Touren; übernimmt einmalig die Touren aus dem alten Browser-Speicher (bis Version 3.6) */
+async function loadTours(){
+  let a=await idb('tours','readonly',o=>o.getAll());const dbOk=Array.isArray(a);a=dbOk?a:[];
+  const old=LS.get('tours',null);
+  if(Array.isArray(old)&&old.length){
+    const have=new Set(a.map(t=>t.id)),add=old.filter(t=>t&&t.id&&!have.has(t.id));
+    const ok=dbOk&&await idb('tours','readwrite',o=>{add.forEach(t=>o.put(t,t.id))});
+    a=a.concat(add);if(ok)LS.del('tours'); // alter Speicher wird erst nach erfolgreicher Übernahme geleert
+  }
+  TOURS=a.sort((x,y)=>y.date-x.date);
+}
 const done=()=>tours().filter(t=>t.kind!=='plan');
-async function placeName(ll){try{const r=await fetch('https://nominatim.openstreetmap.org/reverse?format=json&zoom=10&accept-language=de&lat='+ll[0]+'&lon='+ll[1]);const j=await r.json(),a=j.address||{};return [a.city||a.town||a.village||a.municipality||a.county,a.country].filter(Boolean).join(', ')}catch(e){return ''}}
+async function placeName(ll){try{const r=await fx('https://nominatim.openstreetmap.org/reverse?format=json&zoom=10&accept-language=de&lat='+ll[0]+'&lon='+ll[1],null,10000);const j=await r.json(),a=j.address||{};return [a.city||a.town||a.village||a.municipality||a.county,a.country].filter(Boolean).join(', ')}catch(e){return ''}}
 
 /* ---------- Fotos ---------- */
 const purl={};
@@ -317,7 +283,7 @@ async function calcRoute(){
   if(!cfg.key){S.busy=false;S.err='Bitte im Profil unter Einstellungen den OpenRouteService-Key eintragen.';renderSheet();return}
   const my=++_seq;
   try{
-    const r=await fetch('https://api.openrouteservice.org/v2/directions/'+SP(S.sport).ors+'/geojson',{method:'POST',headers:{'Authorization':cfg.key,'Content-Type':'application/json','Accept':'application/geo+json'},body:JSON.stringify({coordinates:S.wps.map(w=>[+w.lng.toFixed(6),+w.lat.toFixed(6)]),elevation:true,instructions:true,language:'de',units:'m'})});
+    const r=await fx('https://api.openrouteservice.org/v2/directions/'+SP(S.sport).ors+'/geojson',{method:'POST',headers:{'Authorization':cfg.key,'Content-Type':'application/json','Accept':'application/geo+json'},body:JSON.stringify({coordinates:S.wps.map(w=>[+w.lng.toFixed(6),+w.lat.toFixed(6)]),elevation:true,instructions:true,language:'de',units:'m'})},20000);
     const j=await r.json().catch(()=>({}));
     if(my!==_seq)return;
     if(!r.ok)throw new Error((j.error&&(j.error.message||j.error))||('Fehler '+r.status));
@@ -363,27 +329,36 @@ function planNew(target){
 function showDetail(r,fit){S.tab='tours';S.view='detail';S.route=r;S.wps=[];S.showSteps=false;S.sh='half';render();drawRoute(fit!==false)}
 function closeRoute(){S.view='list';S.route=null;S.wps=[];S.meta=null;hideHov();drawRoute();render()}
 function hideHov(){if(hovMk){map.removeLayer(hovMk);hovMk=null}}
-function savePlan(){
+async function savePlan(){
   const r=S.route;if(!r)return;
-  const nm=prompt('Name der Tour:',(S.meta&&S.meta.name)||defName(S.sport));if(nm===null)return;
+  const nm=await dlg({t:'Name der Tour',input:(S.meta&&S.meta.name)||defName(S.sport),ok:'Speichern'});if(nm===null)return;
   const t=saveTour({id:S.meta&&S.meta.id,date:S.meta&&S.meta.date,name:nm||defName(S.sport),kind:'plan',sport:S.sport,wps:S.wps.map(w=>({lat:+w.lat.toFixed(6),lng:+w.lng.toFixed(6)})),coords:r.coords.map(r5),dist:r.dist,dur:r.dur,asc:r.asc,desc:r.desc,steps:r.steps});
   if(t){toast('Tour gespeichert');showDetail(mkRoute(t),false)}
 }
 function openTour(id){const t=findTour(id);if(t)showDetail(mkRoute(t))}
 
 /* ---------- Touren in der Nähe (OpenStreetMap) ---------- */
-const near={c:null,sport:null,radius:null,items:[],loading:false,err:''};
+const near={c:null,sport:null,radius:null,items:[],loading:false,err:'',stale:0,retry:0};
 function needNear(){const c=map.getCenter();return !near.c||near.sport!==S.sport||near.radius!==S.radius||hv(near.c,[c.lat,c.lng])>S.radius*333}
 let _nt=0;function schedNear(){clearTimeout(_nt);if((S.tab==='tours'&&S.view==='list'&&S.lm==='near')||S.tab==='home')_nt=setTimeout(()=>loadNear(),1200)}
 async function loadNear(force){
   if(S.offline||(!force&&!needNear()))return;
   const c=map.getCenter(),cc=[c.lat,c.lng],sp=S.sport,rad=S.radius;
-  Object.assign(near,{c:cc,sport:sp,radius:rad,loading:true,err:''});refreshNear();
+  Object.assign(near,{c:cc,sport:sp,radius:rad,loading:true,err:'',stale:0});refreshNear();
   try{
-    const j=await overpass('[out:json][timeout:25];relation["type"="route"]["route"~"^('+SPORTS[sp].osm+')$"]["name"](around:'+(rad*1000)+','+c.lat.toFixed(5)+','+c.lng.toFixed(5)+');out tags center 80;');
+    // Rechteck statt Umkreis: für die Server deutlich leichter; der Umkreis wird danach hier gefiltert
+    const dLa=rad/111.32,dLo=rad/(111.32*Math.cos(c.lat*R2D)),bb=[c.lat-dLa,c.lng-dLo,c.lat+dLa,c.lng+dLo].map(v=>v.toFixed(4)).join(',');
+    const j=await overpass('[out:json][timeout:20];relation["type"="route"]["route"~"^('+SPORTS[sp].osm+')$"]["name"]('+bb+');out tags center 120;');
     if(near.c!==cc)return;
-    near.items=j.elements.filter(e=>e.center).map(e=>({id:e.id,name:e.tags.name,tags:e.tags,c:[e.center.lat,e.center.lon],d:hv(cc,[e.center.lat,e.center.lon]),len:parseLen(e.tags.distance)})).sort((a,b)=>a.d-b.d);
-  }catch(e){if(near.c!==cc)return;near.err='Touren konnten nicht geladen werden ('+(e.message||e)+')';near.items=[]}
+    near.items=j.elements.filter(e=>e.center).map(e=>({id:e.id,name:e.tags.name,tags:e.tags,c:[e.center.lat,e.center.lon],d:hv(cc,[e.center.lat,e.center.lon]),len:parseLen(e.tags.distance)})).filter(n=>n.d<=rad*1000).sort((a,b)=>a.d-b.d).slice(0,80);
+    near.retry=0;LS.set('nearc',{sport:sp,c:cc,radius:rad,t:Date.now(),items:near.items});
+  }catch(e){
+    if(near.c!==cc)return;
+    const k=LS.get('nearc',null);
+    if(k&&k.sport===sp&&Array.isArray(k.items)&&hv(k.c,cc)<Math.max(rad,k.radius)*1000){near.items=k.items.map(n=>Object.assign({},n,{d:hv(cc,n.c)})).sort((a,b)=>a.d-b.d);near.stale=k.t}
+    else{near.err='Touren konnten nicht geladen werden ('+(e.message||e)+')';near.items=[]}
+    if(near.retry<2){near.retry++;setTimeout(()=>{if(near.c===cc&&(near.err||near.stale))loadNear(true)},12000*near.retry)}
+  }
   near.loading=false;refreshNear();
 }
 function refreshNear(){if(S.tab==='tours'&&S.view==='list'&&S.lm==='near')renderSheet();else if(S.tab==='home'&&!isPage.busy)renderPage()}
@@ -401,7 +376,7 @@ function chain(ways){
 }
 async function addEle(c){
   const pts=thin(c,1900);if(!cfg.key||pts.length<2)return pts;
-  try{const r=await fetch('https://api.openrouteservice.org/elevation/line',{method:'POST',headers:{'Authorization':cfg.key,'Content-Type':'application/json'},body:JSON.stringify({format_in:'geojson',format_out:'geojson',geometry:{type:'LineString',coordinates:pts.map(p=>[+(+p[1]).toFixed(6),+(+p[0]).toFixed(6)])}})});
+  try{const r=await fx('https://api.openrouteservice.org/elevation/line',{method:'POST',headers:{'Authorization':cfg.key,'Content-Type':'application/json'},body:JSON.stringify({format_in:'geojson',format_out:'geojson',geometry:{type:'LineString',coordinates:pts.map(p=>[+(+p[1]).toFixed(6),+(+p[0]).toFixed(6)])}})},20000);
     if(!r.ok)throw 0;const j=await r.json();return j.geometry.coordinates.map(x=>[x[1],x[0],x[2]||0])}catch(e){return pts}
 }
 async function openNear(id){
@@ -442,17 +417,20 @@ async function loadPOI(){
 
 /* ---------- Navigation ---------- */
 const nav={on:false,r:null,k:0,off:0,spoken:{},lastOff:0,remain:0,eta:''};
-function say(t){if(!voiceOn||!('speechSynthesis' in window))return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='de-DE';speechSynthesis.speak(u)}catch(e){}}
+function say(t){if(!voiceOn)return;
+  if(NATIVE){try{TW.say(String(t))}catch(e){}return} // WebView kann keine Web-Sprachausgabe → Android-Sprachausgabe
+  if(!('speechSynthesis' in window))return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='de-DE';speechSynthesis.speak(u)}catch(e){}}
+function sayStop(){if(NATIVE){try{TW.sayStop()}catch(e){}return}try{speechSynthesis.cancel()}catch(e){}}
 function navStart(r){
-  if(!r)return;if(!geo.start(navCb))return;
-  Object.assign(nav,{on:true,r,k:0,off:0,spoken:{},lastOff:0,remain:r.dist,eta:''});S.follow=true;wl.on();
+  if(!r)return;if(!geo.start(navCb))return;svc.on(rec.st!=='idle'?1:0);
+  Object.assign(nav,{on:true,r,k:0,off:0,spoken:{},lastOff:0,remain:r.dist,eta:''});S.follow=true;wl.sync();
   $('#nav').hidden=false;document.body.classList.add('navon');
   const s0=r.steps[0];say('Navigation gestartet. '+(s0?s0.text:'Folge der Route.'));
   $('#nv_i').textContent=s0?ARROWS[s0.type]||'↑':'↑';$('#nv_t').textContent=s0?s0.text:'Folge der Route';$('#nv_s').textContent='Warte auf GPS …';
 }
 function navStop(msg){
-  if(!nav.on)return;nav.on=false;geo.stop(navCb);wl.off();$('#nav').hidden=true;document.body.classList.remove('navon');
-  try{speechSynthesis.cancel()}catch(e){}if(msg){say(msg);toast(msg)}drawRoute();render();
+  if(!nav.on)return;nav.on=false;geo.stop(navCb);svc.off();wl.sync();$('#nav').hidden=true;document.body.classList.remove('navon');
+  sayStop();if(msg){say(msg);toast(msg)}drawRoute();render();
 }
 function navCb(p){
   const r=nav.r;if(!nav.on||!r)return;
@@ -481,17 +459,20 @@ function navCb(p){
 }
 
 /* ---------- Aufzeichnung ---------- */
-const rec={st:'idle',sport:'hike',pts:[],times:[],dist:0,asc:0,desc:0,ref:null,acc:0,t0:0,start:0,moving:0,lastT:0,q:null,max:0,kms:0,kmT0:0,lastKm:0,hrSum:0,hrN:0,photos:[]};
+const rec={st:'idle',sport:'hike',pts:[],times:[],dist:0,asc:0,desc:0,ref:null,refB:false,altS:null,acc:0,t0:0,start:0,moving:0,lastT:0,q:null,max:0,kms:0,kmT0:0,lastKm:0,hrSum:0,hrN:0,photos:[],seq:0};
 const recEl=()=>rec.acc+(rec.st==='run'?Date.now()-rec.t0:0);
 function recStart(withNav){
   if(!geo.start(recCb))return;
-  Object.assign(rec,{st:'run',sport:S.sport,pts:[],times:[],dist:0,asc:0,desc:0,ref:null,acc:0,t0:Date.now(),start:Date.now(),moving:0,lastT:0,q:null,max:0,kms:0,kmT0:0,lastKm:0,hrSum:0,hrN:0,photos:[]});
-  recLine.setLatLngs([]);wl.on();S.follow=true;S.sh='half';if(NATIVE)try{TW.rec(true)}catch(e){}
-  if(stepDemo)stepDemo.start(); // DEMO-SCHRITTE
+  Object.assign(rec,{st:'idle',sport:'hike',pts:[],times:[],dist:0,asc:0,desc:0,ref:null,refB:false,altS:null,acc:0,t0:0,start:0,moving:0,lastT:0,q:null,max:0,kms:0,kmT0:0,lastKm:0,hrSum:0,hrN:0,photos:[],seq:0},{st:'run',sport:S.sport,t0:Date.now(),start:Date.now(),pts:[],times:[],photos:[]});
+  recLine.setLatLngs([]);S.follow=true;S.sh='half';svc.on(2);wl.sync();
+  stepc.start();
   if(withNav&&S.route)navStart(S.route);
   render();
 }
-function recPause(){if(rec.st==='run'){rec.acc+=Date.now()-rec.t0;rec.st='pause';rec.lastT=0}else if(rec.st==='pause'){rec.t0=Date.now();rec.st='run'}render()}
+/* Entwurf der laufenden Aufnahme: übersteht App-Neustart und Absturz */
+function draftSave(){if(rec.st==='idle'||!rec.pts.length)return;
+  idbPut('kv','draft',{st:rec.st,pts:rec.pts,times:rec.times,dist:rec.dist,asc:rec.asc,desc:rec.desc,ref:rec.ref,refB:rec.refB,altS:rec.altS,moving:rec.moving,sport:rec.sport,start:rec.start,max:rec.max,kms:rec.kms,kmT0:rec.kmT0,lastKm:rec.lastKm,photos:rec.photos,seq:rec.seq,steps:stepc.n})}
+function recPause(){if(rec.st==='run'){rec.acc+=Date.now()-rec.t0;rec.st='pause';rec.lastT=0}else if(rec.st==='pause'){rec.t0=Date.now();rec.st='run'}draftSave();render()}
 function showDone(t,fromList){
   const e=document.getElementById('done');if(!e||!t)return;const np=(t.photos||[]).length;
   e.hidden=false;e.innerHTML='<div class="dsh" data-act="noop"><small style="color:var(--mut)">'+(fromList?'Teilen':'Tour gespeichert')+'</small><h2>'+esc(t.name)+'</h2>'
@@ -500,30 +481,64 @@ function showDone(t,fromList){
    +'<div class="row">'+(gpxOn()?'<button class="btn g f" data-act="share" data-id="'+t.id+'">'+ic('share',18)+' GPX teilen</button>':'')+''+(np?'<button class="btn g f" data-act="tshare" data-id="'+t.id+'">'+ic('cam',18)+' '+np+' Foto'+(np===1?'':'s')+' teilen</button>':(fromList?'<button class="btn g f" data-act="photo" data-cam="1" data-id="'+t.id+'">'+ic('cam',18)+' Foto aufnehmen</button>':''))+'</div>'
    +'<div class="row"><button class="btn g f" data-act="open" data-id="'+t.id+'">Tour ansehen</button><button class="btn g f" data-act="dclose">Fertig</button></div></div>';
 }
-function recStop(){
+const recTour=(el,stepN)=>({id:rec.start,date:rec.start,name:defName(rec.sport),kind:'rec',sport:rec.sport,coords:rec.pts.map(r5),times:rec.times.slice(),dist:rec.dist,dur:rec.moving||el/1000,el:el/1000,asc:rec.asc,desc:rec.desc,vmax:rec.max,hr:rec.hrN?Math.round(rec.hrSum/rec.hrN):null,photos:rec.photos.slice(),stepCount:stepN||undefined});
+function recClear(){idbDel('kv',['draft']);LS.del('draft');if(NATIVE)try{TW.trackClear()}catch(e){}}
+async function recStop(){
   if(rec.st==='idle')return;
-  const el=recEl();rec.st='idle';geo.stop(recCb);wl.off();if(NATIVE)try{TW.rec(false)}catch(e){}LS.del('draft');navStop();
-  const stepN=stepDemo?stepDemo.stop():0; // DEMO-SCHRITTE
-  if(rec.pts.length<2){toast('Zu wenige Punkte – nicht gespeichert');recLine.setLatLngs([]);render();return}
-  const nm=prompt('Name der Tour:',defName(rec.sport));
-  if(nm===null){if(rec.photos.length)idbDel('photos',rec.photos);recLine.setLatLngs([]);render();return}
-  const t=saveTour({id:rec.start,date:rec.start,name:nm||defName(rec.sport),kind:'rec',sport:rec.sport,coords:rec.pts.map(r5),times:rec.times.slice(),dist:rec.dist,dur:rec.moving||el/1000,el:el/1000,asc:rec.asc,desc:rec.desc,vmax:rec.max,hr:rec.hrN?Math.round(rec.hrSum/rec.hrN):null,photos:rec.photos.slice(),stepCount:stepN||undefined /* DEMO-SCHRITTE */});
-  recLine.setLatLngs([]);
-  if(t){toast('Tour gespeichert');placeName(t.coords[0]).then(pl=>{if(pl){patchTour(t.id,x=>{x.place=pl});if(S.tab==='home')renderPage()}});S.route=null;drawRoute();setTab('home');showDone(t)}
+  if(NATIVE)drainFix(true);
+  const el=recEl(),stepN=stepc.stop();
+  rec.st='idle';geo.stop(recCb);svc.off();navStop();wl.sync();
+  if(rec.pts.length<2){recClear();toast('Zu wenige Punkte – nicht gespeichert');recLine.setLatLngs([]);render();return}
+  // Erst speichern, dann nach dem Namen fragen: Abbrechen kann die Tour nicht mehr verwerfen
+  const t=saveTour(recTour(el,stepN));
+  idbPut('tours',t.id,t).then(ok=>{if(ok)recClear()});
+  recLine.setLatLngs([]);S.route=null;drawRoute();setTab('home');
+  placeName(t.coords[0]).then(pl=>{if(pl){patchTour(t.id,x=>{x.place=pl});if(S.tab==='home')renderPage()}});
+  const nm=await dlg({t:'Tour gespeichert',msg:fmtKm(t.dist)+' km · '+fmtT(t.dur)+'. Wie soll sie heißen?',input:t.name,ok:'Übernehmen',no:'Name behalten'});
+  if(nm&&nm.trim()&&nm.trim()!==t.name){patchTour(t.id,x=>{x.name=nm.trim()});render()}
+  showDone(findTour(t.id)||t);
 }
-function recCb(p){
+function recCb(p,quiet){
   if(rec.st!=='run')return;
-  rec.q=p.coords.accuracy;if(p.coords.accuracy>35)return;
-  const pt=[p.coords.latitude,p.coords.longitude,p.coords.altitude==null?null:p.coords.altitude],last=rec.pts[rec.pts.length-1];
+  const c=p.coords;rec.q=c.accuracy;if(c.accuracy>35)return;
+  // Höhe: GPS-Höhe glätten; Höhenmeter über Luftdruck (falls Sensor da), sonst über die geglättete GPS-Höhe mit größerer Schwelle
+  if(c.altitude!=null)rec.altS=rec.altS==null?c.altitude:rec.altS+(c.altitude-rec.altS)*.25;
+  const baro=c.baro!=null,hs=baro?c.baro:rec.altS,thr=baro?2:5;
+  if(hs!=null){if(rec.ref==null||rec.refB!==baro){rec.ref=hs;rec.refB=baro}const d=hs-rec.ref;if(d>=thr){rec.asc+=d;rec.ref=hs}else if(d<=-thr){rec.desc-=d;rec.ref=hs}}
+  const pt=[c.latitude,c.longitude,rec.altS],last=rec.pts[rec.pts.length-1];
   if(last){const d=hv(last,pt);if(d<4)return;rec.dist+=d;if(rec.lastT){const dt=(p.timestamp-rec.lastT)/1000;if(dt>0&&d/dt>.3)rec.moving+=dt}}
   rec.lastT=p.timestamp;
   if(Math.floor(rec.dist/1000)>rec.kms){rec.kms=Math.floor(rec.dist/1000);rec.lastKm=rec.moving-rec.kmT0;rec.kmT0=rec.moving}
-  if(pt[2]!=null){if(rec.ref==null)rec.ref=pt[2];const d=pt[2]-rec.ref;if(d>=3){rec.asc+=d;rec.ref=pt[2]}else if(d<=-3){rec.desc-=d;rec.ref=pt[2]}}
-  rec.pts.push(pt);rec.times.push(p.timestamp);recLine.addLatLng([pt[0],pt[1]]);
-  if(rec.pts.length%10===0)LS.set('draft',{pts:rec.pts.map(r5),times:rec.times,dist:rec.dist,asc:rec.asc,desc:rec.desc,moving:rec.moving,sport:rec.sport,start:rec.start,photos:rec.photos,stepCount:stepDemo?stepDemo.n:undefined /* DEMO-SCHRITTE */});
+  if(quiet&&c.speed!=null&&c.accuracy<=25&&c.speed<45&&c.speed>rec.max)rec.max=c.speed;
+  rec.pts.push(pt);rec.times.push(p.timestamp);
+  if(quiet)return;
+  recLine.addLatLng([pt[0],pt[1]]);
+  if(rec.pts.length%20===0)draftSave();
   updRec();
 }
-
+/* Beim Start: läuft der Dienst noch, geht die Aufnahme nahtlos weiter; sonst unterbrochene Aufnahme anbieten */
+async function recRecover(){
+  let d=await idbGet('kv','draft');
+  if(!d){const o=LS.get('draft',null);if(o&&o.pts)d=Object.assign({steps:o.stepCount},o)} // Entwurf aus Version ≤ 3.6
+  let act=false,cnt=0;if(NATIVE)try{act=TW.trackActive();cnt=TW.fixCount()}catch(e){}
+  if((!d||!d.pts)&&cnt<10){if(act)try{TW.track(false,0)}catch(e){}recClear();return}
+  d=d&&d.pts?d:{pts:[],times:[],sport:S.sport,start:0,photos:[]};
+  Object.assign(rec,{st:'idle',sport:'hike',pts:[],times:[],dist:0,asc:0,desc:0,ref:null,refB:false,altS:null,acc:0,t0:0,start:0,moving:0,lastT:0,q:null,max:0,kms:0,kmT0:0,lastKm:0,hrSum:0,hrN:0,photos:[],seq:0},{st:act&&d.st==='pause'?'pause':'run',sport:spk(d.sport),pts:d.pts,times:d.times||[],dist:d.dist||0,asc:d.asc||0,desc:d.desc||0,ref:d.ref==null?null:d.ref,refB:!!d.refB,altS:d.altS==null?null:d.altS,
+    moving:d.moving||0,max:d.max||0,kms:d.kms||0,kmT0:d.kmT0||0,lastKm:d.lastKm||0,photos:d.photos||[],seq:d.seq||0,start:d.start||Date.now(),t0:Date.now()});
+  rec.acc=Math.max(0,Date.now()-rec.start);
+  if(act){
+    svc.on(1);geo.start(recCb);stepc.resume(d.steps);drainFix();
+    recLine.setLatLngs(rec.pts.map(p=>[p[0],p[1]]));wl.sync();setTab('rec');toast('Aufnahme läuft weiter');return;
+  }
+  drainFix(true); // was der Dienst noch auf dem Gerät gesichert hat
+  if(!d.start&&rec.times.length)rec.start=rec.times[0];
+  const el=rec.times.length>1?rec.times[rec.times.length-1]-rec.times[0]:rec.moving*1000,n=rec.pts.length,tour=n>1?recTour(el,d.steps):null;
+  Object.assign(rec,{st:'idle',sport:'hike',pts:[],times:[],dist:0,asc:0,desc:0,ref:null,refB:false,altS:null,acc:0,t0:0,start:0,moving:0,lastT:0,q:null,max:0,kms:0,kmT0:0,lastKm:0,hrSum:0,hrN:0,photos:[],seq:0});
+  if(!tour){recClear();return}
+  const ok=await dlg({t:'Unterbrochene Aufnahme',msg:fmtKm(tour.dist)+' km gefunden. Als Tour speichern?',ok:'Speichern',no:'Verwerfen'});
+  if(ok){saveTour(tour);idbPut('tours',tour.id,tour).then(k=>{if(k)recClear()});toast('Tour gespeichert');render()}
+  else{if(tour.photos.length)idbDel('photos',tour.photos);recClear()}
+}
 /* ---------- Tacho ---------- */
 const T={on:false,sp:0,ts:0,q:null,aq:null,alt:null,heading:null,comp:null,grade:null,hr:null,hrT:0,bat:null,odo:0,buf:[],lastP:null,
   t0:0,max:0,mov:0,asc:0,desc:0,aref:null,lastT:0};
@@ -546,8 +561,8 @@ function tachoCb(p){
   if(T.alt!=null&&T.sp>.8){const e=T.buf.find(x=>T.odo-x.d<=60&&T.odo-x.d>=25);if(e)T.grade=Math.max(-40,Math.min(40,(T.alt-e.a)/(T.odo-e.d)*100))}else if(T.sp<=.8)T.grade=null;
   updRec();
 }
-function tachoOn(){if(T.on)return;if(geo.start(tachoCb)){T.on=true;wl.on();window.addEventListener('deviceorientationabsolute',onOri);window.addEventListener('deviceorientation',onOri)}}
-function tachoOff(){if(!T.on)return;geo.stop(tachoCb);T.on=false;wl.off();window.removeEventListener('deviceorientationabsolute',onOri);window.removeEventListener('deviceorientation',onOri)}
+function tachoOn(){if(T.on)return;if(geo.start(tachoCb)){T.on=true;window.addEventListener('deviceorientationabsolute',onOri);window.addEventListener('deviceorientation',onOri)}}
+function tachoOff(){if(!T.on)return;geo.stop(tachoCb);T.on=false;window.removeEventListener('deviceorientationabsolute',onOri);window.removeEventListener('deviceorientation',onOri)}
 async function hrConnect(){
   if(!navigator.bluetooth){toast('Bluetooth im Browser nicht verfügbar (Chrome auf Android, HTTPS)');return}
   try{
@@ -581,9 +596,8 @@ function updRec(){
     set('t_pos',ps[0].toFixed(4)+' '+ps[1].toFixed(4))}
   set('t_hr',T.hr&&Date.now()-T.hrT<8000?T.hr:'–');set('t_bat',T.bat?Math.round(T.bat.level*100)+(T.bat.charging?'⚡':''):'–');
   set('t_photo',rec.photos.length);
-  if(stepDemo){set('t_steps',fmtSteps(stepDemo.n));const cd=stepDemo.cadence();set('t_cad',cd?cd+' /min':(NATIVE?'–':stepDemo.got?'Demo':'kein Sensor'))} // DEMO-SCHRITTE
+  if(rec.st!=='idle'){set('t_steps',fmtSteps(stepc.n));const cd=stepc.cad();set('t_cad',cd?cd+' /min':'–')}
   if(nav.on){set('t_remain',fmtD(nav.remain||0));set('t_eta',nav.eta||'–')}
-  demoTachoFill(set,fresh,live); // DEMO-DATEN
   loadWx();{const w=WX.d;if(w){set('t_wx',Math.round(w.cur.temp)+'°');set('t_wxs',WCODE(w.cur.code)+' · gefühlt '+Math.round(w.cur.feel)+'°');set('t_wind',Math.round(w.cur.wind));set('t_windd',wxDir(w.cur.dir)+(w.cur.gust>w.cur.wind+8?' · Böen '+Math.round(w.cur.gust):''))}}
 }
 setInterval(updRec,1000);
@@ -651,9 +665,9 @@ const UPD_REPO='catcar727/tourwerk';
 const vNum=v=>String(v).split('.').reduce((a,x,i)=>a+(parseInt(x)||0)/Math.pow(1000,i),0);
 let updInfo=null,updSkip='';
 async function updFetch(){
-  try{const c=await (await fetch('https://api.github.com/repos/'+UPD_REPO+'/contents/latest.json?ref=main&t='+Date.now())).json();
+  try{const c=await (await fx('https://api.github.com/repos/'+UPD_REPO+'/contents/latest.json?ref=main&t='+Date.now(),null,12000)).json();
     if(c&&c.content)return JSON.parse(new TextDecoder('utf-8').decode(Uint8Array.from(atob(String(c.content).replace(/\s/g,'')),ch=>ch.charCodeAt(0))))}catch(e){}
-  const r=await fetch('https://raw.githubusercontent.com/'+UPD_REPO+'/main/latest.json?t='+Date.now());
+  const r=await fx('https://raw.githubusercontent.com/'+UPD_REPO+'/main/latest.json?t='+Date.now(),null,12000);
   if(!r.ok)throw new Error(r.status);return r.json();
 }
 async function checkUpdate(manual){
@@ -671,18 +685,24 @@ function openUpd(){const u=updInfo;if(!u)return;
   $('#updT').textContent='Update auf '+u.version+' verfügbar';
   $('#updS').textContent='Installiert: '+APP_VER+(u.size?' · '+(u.size/1048576).toFixed(1).replace('.',',')+' MB':'')+(u.date?' · '+new Date(u.date).toLocaleDateString('de-DE'):'');
   $('#updN').textContent=(u.notes||'Neue Version von Tourwerk.').replace(/[#*`]/g,'').trim();
-  $('#updBar').hidden=true;$('#updSt').textContent='';$('#updGo').disabled=false;$('#updGo').textContent=NATIVE?'Jetzt installieren':'APK herunterladen';$('#upd').hidden=false}
+  $('#updBar').hidden=true;$('#updSt').textContent='';updReSync();$('#updGo').disabled=false;$('#updGo').textContent=NATIVE?'Jetzt installieren':'APK herunterladen';$('#upd').hidden=false}
+function updReSync(){const on=!!LS.get('reopen',true),b=$('#updReSw');if(!b)return;b.classList.toggle('on',on);$('#updRe').hidden=!NATIVE;
+  let ov=true;if(NATIVE)try{ov=TW.canOverlay()}catch(e){}
+  $('#updReH').textContent=!on?'Aus: Tourwerk bleibt nach dem Update geschlossen':ov?'Tourwerk öffnet sich nach dem Update von selbst':'Ohne die Erlaubnis „Über anderen Apps einblenden“ kommt stattdessen eine Benachrichtigung zum Antippen. Zum Erlauben hier tippen.'}
+$('#updRe').onclick=e=>{const sw=e.target.closest('#updReSw');
+  if(sw){LS.set('reopen',!LS.get('reopen',true))}else if(NATIVE&&LS.get('reopen',true)){try{if(!TW.canOverlay())TW.askOverlay()}catch(x){}}
+  updReSync()};
 function closeUpd(){$('#upd').hidden=true;if(updInfo)updSkip=String(updInfo.version)}
 $('#updX').onclick=closeUpd;
 $('#updGo').onclick=()=>{if(!updInfo)return;
   if(!NATIVE){window.open(updInfo.url);return}
   if(!TW.canInstall()){$('#updSt').textContent='Erlaube Tourwerk einmalig „Unbekannte Apps installieren“. Danach hier nochmal auf „Jetzt installieren“ tippen.';TW.allowInstall();return}
   $('#updGo').disabled=true;$('#updGo').textContent='Lade herunter …';$('#updBar').hidden=false;$('#updF').style.width='0';
-  TW.installUpdate(updInfo.url,updInfo.sha256||'')};
-window.onUpdProgress=pc=>{if(pc>100){$('#updF').style.width='100%';$('#updGo').textContent='Installation läuft …';$('#updSt').textContent='Android fragt gleich nach der Bestätigung. Danach startet Tourwerk neu.';return}
+  TW.installUpdate(updInfo.url,updInfo.sha256||'',!!LS.get('reopen',true))};
+window.onUpdProgress=pc=>{if(pc>100){$('#updF').style.width='100%';$('#updGo').textContent='Installation läuft …';$('#updSt').textContent='Android fragt gleich nach der Bestätigung.';return}
   if(pc>=0){$('#updF').style.width=pc+'%';$('#updSt').textContent=pc+' %'}};
 window.onUpdError=m=>{$('#updGo').disabled=false;$('#updGo').textContent='Erneut versuchen';$('#updSt').textContent='Fehler: '+m};
-window.onResume=()=>{updSkip='';setTimeout(()=>checkUpdate(false),800)};
+window.onResume=()=>{updSkip='';if(!$('#upd').hidden)updReSync();if(rec.st!=='idle')drainFix();setTimeout(()=>checkUpdate(false),800)};
 setTimeout(()=>checkUpdate(false),3200);
 
 function download(name,text,type){
@@ -710,14 +730,26 @@ $('#gpxin').onchange=async e=>{
     if(t){toast('Importiert: '+g.name);openTour(t.id)}}
   catch(err){toast(err.message)}
 };
+const b64Blob=(d,type)=>{const bin=atob(d),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new Blob([u],{type:type||'image/jpeg'})};
+async function exportAll(){
+  const ids=[...new Set(tours().flatMap(t=>t.photos||[]))],photos={};
+  if(ids.length&&await dlg({t:'Sicherung exportieren',msg:ids.length+' Foto'+(ids.length===1?'':'s')+' mit in die Sicherung aufnehmen? Die Datei wird dadurch größer.',ok:'Mit Fotos',no:'Ohne Fotos'})){
+    let sz=0,skip=0;toast('Sicherung wird erstellt …');
+    for(const id of ids){const b=await idbGet('photos',id);if(!b)continue;if(sz+b.size>12e6){skip++;continue}sz+=b.size;photos[id]=await twB64(b)}
+    if(skip)toast(skip+' Foto(s) passen nicht mehr in die Datei (max. 12 MB)');
+  }
+  download('tourwerk-sicherung-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify({app:'tourwerk',v:2,tours:tours(),regions:LS.get('regions',[]),settings:{name:cfg.name,goal:cfg.goal},photos}),'application/json');
+}
 $('#bakin').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
   try{const j=JSON.parse(await f.text());if(!Array.isArray(j.tours))throw new Error('Keine Tourwerk-Sicherung');
-    const a=realTours(),ids=new Set(a.map(t=>t.id));let n=0;j.tours.forEach(t=>{if(!ids.has(t.id)){t.photos=[];a.push(t);n++}});a.sort((x,y)=>y.date-x.date);LS.set('tours',a);
+    const ids=new Set(tours().map(t=>t.id)),ph=j.photos||{};let n=0,np=0;
+    for(const t of j.tours){if(!t||!t.id||ids.has(t.id))continue;
+      const keep=[];for(const id of (t.photos||[])){if(ph[id]&&await idbPut('photos',id,b64Blob(ph[id]))){keep.push(id);np++}}
+      t.photos=keep;saveTour(t);n++}
     if(Array.isArray(j.regions)){const r=LS.get('regions',[]),ri=new Set(r.map(x=>x.id));j.regions.forEach(x=>{if(!ri.has(x.id))r.push(x)});LS.set('regions',r)}
-    toast(n+' Touren importiert');render()}catch(err){toast(err.message)}
+    toast(n+' Touren'+(np?' und '+np+' Fotos':'')+' importiert');render()}catch(err){toast(err.message)}
 };
-
 /* ---------- Offline-Regionen ---------- */
 const TX=(lat,lng,z)=>{const n=2**z,r=lat*R2D;return[Math.floor((lng+180)/360*n),Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n)]};
 function tilesFor(b,z1,style){
@@ -751,12 +783,13 @@ async function dlStart(){
       const key=q.shift(),[,zz,x,y]=key.split('/');
       if(!(await idbGet('tiles',key))){
         const subs=def.s||'a',url=def.u.replace('{s}',subs[(+x+ +y)%subs.length]).replace('{z}',zz).replace('{x}',x).replace('{y}',y);
-        try{const r=await fetch(url);if(!r.ok)throw 0;await idbPut('tiles',key,await r.blob())}catch(e){fail++}
+        try{const r=await fx(url,null,20000);if(!r.ok)throw 0;await idbPut('tiles',key,await r.blob())}catch(e){fail++}
+        await new Promise(r=>setTimeout(r,60)); // Kartenserver schonen
       }
       n++;upd();
     }
   }
-  await Promise.all([worker(),worker(),worker(),worker()]);
+  await Promise.all([worker(),worker()]);
   dl.run=false;
   if(!dl.cancel){const r=LS.get('regions',[]);r.unshift({id:Date.now(),name,style,b:b.map(v=>+v.toFixed(5)),z,tiles:total-fail,km:areaKm(b),date:Date.now()});LS.set('regions',r);toast(fail?'Gespeichert, '+fail+' Kacheln fehlgeschlagen':'Offline-Karte „'+name+'“ gespeichert');S.offSel=false;S.tab='offline';render()}
   else{toast('Download abgebrochen');renderSheet()}
@@ -788,7 +821,7 @@ function agg(){
 
 /* ---------- Oberfläche ---------- */
 const sheet=$('#sheet'),page=$('#page');
-function isPage(){return ['home','share','profile','offline'].includes(S.tab)&&!S.offSel}
+function isPage(){return ['home','profile','offline'].includes(S.tab)&&!S.offSel}
 isPage.busy=false;
 const TABS=[['home','home','Home'],['tours','tours','Touren'],['rec','rec','Aufzeichnen'],['tacho','speed','Tacho'],['profile','user','Profil'],['offline','off','Offline']];
 $('#tabs').innerHTML=TABS.map(t=>'<button data-tab="'+t[0]+'">'+ic(t[1],26)+t[2]+'</button>').join('');
@@ -805,7 +838,7 @@ function setTab(t){
 }
 function render(){
   const pg=isPage(),b=document.body;
-  document.querySelectorAll('#tabs [data-tab]').forEach(x=>x.classList.toggle('on',x.dataset.tab===(S.tab==='profile'&&S.pv==='card'&&S.cardBack&&S.cardBack.tab==='share'?'share':S.tab)));
+  document.querySelectorAll('#tabs [data-tab]').forEach(x=>x.classList.toggle('on',x.dataset.tab===S.tab));wl.sync();
   const rb=document.querySelector('#tabs [data-tab=rec]');if(rb)rb.classList.toggle('recing',rec.st==='run');
   b.classList.toggle('rec',S.tab==='rec');
   page.hidden=!pg;sheet.hidden=pg;
@@ -864,6 +897,7 @@ function listHTML(){
     if(S.offline)return h+'<p class="hint">Im Offline-Modus werden keine neuen Touren geladen. Unter „Meine Touren“ findest du deine gespeicherten.</p>';
     if(near.loading)return h+'<p class="ctr">Suche '+SP(S.sport).list+' …</p>';
     if(near.err)return h+'<p class="hint err">'+esc(near.err)+'</p><div class="row"><button class="btn g" data-act="nearre">Erneut versuchen</button></div><div style="height:96px"></div>';
+    if(near.stale)h+='<p class="hint">Gespeicherter Stand vom '+new Date(near.stale).toLocaleDateString('de-DE')+' · Server gerade nicht erreichbar</p>';
     const it=nearFiltered();
     h+='<p class="ctr">'+(it.length?it.length+' '+SP(S.sport).list:'Keine '+SP(S.sport).list+' im Umkreis')+'</p>';
     return h+it.slice(0,40).map(nearCard).join('')+'<p class="hint">Daten: OpenStreetMap (markierte Wege). Kartenausschnitt verschieben, um woanders zu suchen.</p><div style="height:80px"></div>';
@@ -896,7 +930,7 @@ function detailHTML(){
   let h=grab+'<div class="dh"><button class="back" data-act="back">'+ic('back',20)+'</button><h2>'+esc(r.name||'Tour')+'</h2></div>';
   h+='<div class="chips"><span class="chip out">'+SP(r.sport).i+' '+SP(r.sport).n+'</span><span class="chip out">'+df[0]+'</span>'+(r.net&&NET[r.net]?'<span class="chip out">'+NET[r.net]+'</span>':'')+(r.place?'<span class="chip out">'+esc(r.place)+'</span>':'')+(r.date?'<span class="chip out">'+new Date(r.date).toLocaleDateString('de-DE')+'</span>':'')+'</div>';
   h+=routeStats(r)+'<canvas id="elev"></canvas><div id="elevinfo" class="hint">'+(r.coords.some(p=>p[2])?'':'Keine Höhendaten (ORS-Key eintragen, dann neu laden)')+'</div>';
-  if(r.kind==='rec')h+='<p class="hint">Ø '+kmhS(r.dur?r.dist/r.dur:0)+' km/h'+(r.vmax?' · max '+kmhS(r.vmax)+' km/h':'')+(r.hr?' · Ø Puls '+r.hr:'')+(r.el?' · Gesamtzeit '+fmtT(r.el):'')+(stepDemo&&r.stepCount?' · 👣 '+fmtSteps(r.stepCount)+' Schritte (Demo)':'')/* DEMO-SCHRITTE */+'</p>';
+  if(r.kind==='rec')h+='<p class="hint">Ø '+kmhS(r.dur?r.dist/r.dur:0)+' km/h'+(r.vmax?' · max '+kmhS(r.vmax)+' km/h':'')+(r.hr?' · Ø Puls '+r.hr:'')+(r.el?' · Gesamtzeit '+fmtT(r.el):'')+(r.stepCount?' · 👣 '+fmtSteps(r.stepCount)+' Schritte':'')+'</p>';
   if(saved&&saved.photos&&saved.photos.length)h+='<div class="pstrip">'+saved.photos.map(p=>'<img data-photo="'+p+'" alt="">').join('')+'</div>';
   h+='<div class="row"><button class="btn p f" data-act="go">'+ic('send',20)+' Los geht\'s</button>'+(saved?'':'<button class="btn g f" data-act="savecur">Speichern</button>')+'</div>';
   h+='<div class="row">'+(r.kind==='plan'&&r.wps?'<button class="btn sm g" data-act="edit">✎ Bearbeiten</button>':'')+'<button class="btn sm g" data-act="gpxcur">GPX</button>'+(saved?'<button class="btn sm g" data-act="photo" data-cam="1" data-id="'+r.id+'">'+ic('cam',16)+' Foto</button><button class="btn sm g" data-act="cardopen" data-id="'+r.id+'">'+ic('pic',16)+' Bild teilen</button>'+((saved.photos||[]).length?'<button class="btn sm g" data-act="tshare" data-id="'+r.id+'">'+ic('share',16)+' Fotos</button>':'')+'<button class="btn sm g" data-act="ren" data-id="'+r.id+'">Umbenennen</button><button class="btn sm d" data-act="del" data-id="'+r.id+'">Löschen</button>':'')+'</div>';
@@ -919,7 +953,7 @@ function tachoHTML(){
     ['clock','Uhrzeit',''],['sun','Sonne','','suns','sunl'],['wx','Wetter','','wxs'],['wind','Wind','km/h','windd'],['pos','Position','Breite · Länge']];
   const ex=[];
   if(!live&&!bike)ex.push(['lastkm','Letzter km','min/km']);
-  if(!live&&stepDemo&&!bike)ex.push(['steps','Schritte','','cad']); // DEMO-SCHRITTE
+  if(!live&&!bike)ex.push(['steps','Schritte','','cad']);
   if(nav.on)ex.unshift(['remain','Restweg',''],['eta','Ankunft','']);
   const all=ex.concat(tl);while(all.length%3)all.push(['_','','']);
   const tile=x=>x[0]==='_'?'<div></div>':'<div><i'+(x[4]?' id="t_'+x[4]+'"':'')+'>'+x[1]+'</i><b id="t_'+x[0]+'">–</b><small'+(x[3]?' id="t_'+x[3]+'"':'')+'>'+x[2]+'</small></div>';
@@ -946,7 +980,7 @@ function offSelHTML(){
 function renderPage(){
   isPage.busy=true;
   const pm=window._pmap;if(pm){pm.remove();window._pmap=null}
-  page.innerHTML=S.tab==='home'?homeHTML():S.tab==='share'?shareHTML():S.tab==='profile'?(S.pv==='settings'?settingsHTML():S.pv==='photos'?photosHTML():S.pv==='card'?cardHTML():profileHTML()):offlineHTML();
+  page.innerHTML=S.tab==='home'?homeHTML():S.tab==='profile'?(S.pv==='settings'?settingsHTML():S.pv==='photos'?photosHTML():S.pv==='card'?cardHTML():profileHTML()):offlineHTML();
   isPage.busy=false;
   paintThumbs(page);loadPhotos(page);
   if(S.tab==='profile'&&S.pv==='card')cardAfter();
@@ -956,7 +990,7 @@ function renderPage(){
   if(S.tab==='offline')idbCount('tiles').then(n=>{const e=$('#tcount');if(e)e.textContent=(n||0)+' Kacheln · ~'+Math.round((n||0)*.02)+' MB'});
 }
 /* ---------- Home-Ring: Wochenziel / aktuelle km / Tacho ---------- */
-const APP_VER='3.6';
+const APP_VER='3.7';
 /* ---------- Intro (9:16, Linie zeichnet sich, Ring schließt sich um die Route) ---------- */
 /* ---------- Einführung (Diashow beim ersten Start, später unter Einstellungen) ---------- */
 const OB_STROKE='fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"';
@@ -968,16 +1002,29 @@ const ONB=()=>[
  ['fotos & erinnerungen','Mach Fotos unterwegs, schreibe Notizen zur Tour und teile sie. Aus Route, Daten und einem Hintergrund oder Foto entsteht ein Bild zum Teilen, auch als Story.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><rect x="40" y="40" width="120" height="120" rx="10"/><circle cx="76" cy="78" r="10"/><path d="M40 140l36-34 26 22 24-18 34 30"/><path d="M60 175h80" stroke="#333"/></svg>'],
  ['offline & wetter','Lade Kartengebiete herunter und sei auch ohne Netz unterwegs. Das aktuelle Wetter erscheint auf Home und im Tacho.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M60 140h80a28 28 0 0 0 4-55 40 40 0 0 0-76 8 24 24 0 0 0-8 47z"/><circle cx="150" cy="56" r="14" stroke="#e8b04b"/><path d="M80 160v10M105 160v10M130 160v10" stroke="#7fb2e5"/></svg>']
 ];
+/* Neuigkeiten je Version: erscheinen nach einem Update einmal als Vollbild */
+const NEWS=[
+ ['zuverlässiger unterwegs','Die Aufzeichnung läuft jetzt im Android-Dienst und damit auch bei gesperrtem Bildschirm. Der Bildschirm muss dafür nicht mehr anbleiben, das spart Akku. Höhenmeter werden geglättet gezählt.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><rect x="62" y="24" width="76" height="152" rx="12"/><path d="M78 120c10-30 18 14 28-12s12-8 18-20" stroke="#5fd38a" stroke-width="1.8"/><circle cx="100" cy="158" r="4"/><path d="M88 36h24"/></svg>','3.7'],
+ ['navigation spricht','Die Sprachansage nutzt jetzt die Sprachausgabe von Android und ist damit in der App wirklich zu hören.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M50 84h26l34-28v88l-34-28H50z"/><path d="M128 78a30 30 0 0 1 0 44M144 62a52 52 0 0 1 0 76" stroke="#e8b04b"/></svg>','3.7'],
+ ['deine touren sind sicherer','Touren liegen in einem größeren Speicher, deine bisherigen wurden übernommen. Beim Beenden wird zuerst gespeichert und dann nach dem Namen gefragt. Die Sicherung kann jetzt auch Fotos enthalten.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M100 24l56 22v44c0 40-26 68-56 86-30-18-56-46-56-86V46z"/><path d="M74 100l18 18 36-40" stroke="#5fd38a" stroke-width="1.8"/></svg>','3.7'],
+ ['updates und netz','Nach einem Update öffnet sich Tourwerk wieder von selbst. „Touren in der Nähe“ zeigt bei überlasteten Servern den letzten Stand, und Routing und Wetter hängen bei schlechtem Netz nicht mehr.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M148 100a48 48 0 1 1-14-34"/><path d="M150 44v26h-26" stroke="#5fd38a"/><path d="M100 76v28l18 12"/></svg>','3.7']
+];
 let onbI=0,ONBS=[];
-function onbDone(){LS.set('onb',true);const e=document.getElementById('onb');if(e){e.hidden=true;e.innerHTML=''}}
-function showOnb(){
-  const e=document.getElementById('onb');if(!e)return;onbI=0;ONBS=ONB();e.hidden=false;
-  e.innerHTML='<button class="sk" data-act="onbskip">überspringen</button><div class="sl" id="onbsl">'+ONBS.map((o,i)=>'<div class="sd'+(i?'':' on')+'"><div class="il">'+o[2]+'</div><h2>'+o[0]+'</h2><p>'+o[1]+'</p></div>').join('')+'</div><div class="ft"><div class="dots">'+ONBS.map((o,i)=>'<i class="'+(i?'':'on')+'"></i>').join('')+'</div><button class="btn p nx" data-act="onbnext" id="onbnx">Weiter</button></div>';
+function onbDone(){LS.set('onb',true);LS.set('seenver',APP_VER);const e=document.getElementById('onb');if(e){e.hidden=true;e.innerHTML=''}}
+function showOnb(slides){
+  const e=document.getElementById('onb');if(!e)return;onbI=0;ONBS=slides||ONB().concat(NEWS.filter(n=>n[3]===APP_VER));e.hidden=false;
+  e.innerHTML='<button class="sk" data-act="onbskip">überspringen</button><div class="sl" id="onbsl">'+ONBS.map((o,i)=>'<div class="sd'+(i?'':' on')+'"><div class="il">'+o[2]+'</div>'+(o[3]?'<small class="tg">Neu in Version '+o[3]+'</small>':'')+'<h2>'+o[0]+'</h2><p>'+o[1]+'</p></div>').join('')+'</div><div class="ft"><div class="dots">'+ONBS.map((o,i)=>'<i class="'+(i?'':'on')+'"></i>').join('')+'</div><button class="btn p nx" data-act="onbnext" id="onbnx">'+(ONBS.length>1?'Weiter':"Los geht's")+'</button></div>';
   const sl=document.getElementById('onbsl');sl.onscroll=()=>{const i=Math.round(sl.scrollLeft/sl.clientWidth);if(i!==onbI){onbI=i;onbSync()}};
 }
 function onbSync(){const sd=document.querySelectorAll('#onb .sd'),dt=document.querySelectorAll('#onb .dots i');sd.forEach((x,i)=>x.classList.toggle('on',i===onbI));dt.forEach((x,i)=>x.classList.toggle('on',i===onbI));const b=document.getElementById('onbnx');if(b)b.textContent=onbI===ONBS.length-1?"Los geht's":'Weiter'}
 function onbNext(){if(onbI>=ONBS.length-1){onbDone();return}const sl=document.getElementById('onbsl');onbI++;sl.scrollTo({left:sl.clientWidth*onbI,behavior:'smooth'});onbSync()}
-function afterIntro(){if(!LS.get('onb',false))showOnb()}
+/* Nach einem Update: nur die Folien, die neuer sind als die zuletzt gesehene Version */
+function showNews(all){
+  const seen=LS.get('seenver','3.6'),sl=NEWS.filter(n=>all||vNum(n[3])>vNum(seen));
+  if(!sl.length){LS.set('seenver',APP_VER);return}
+  showOnb(sl);
+}
+function afterIntro(){if(!LS.get('onb',false))showOnb();else showNews()}
 let introT=0;
 function introHide(){const e=document.getElementById('intro');if(!e)return;clearTimeout(introT);e.classList.add('out');setTimeout(()=>{e.innerHTML='';e.style.display='none';afterIntro()},700)}
 function showIntro(){
@@ -992,15 +1039,15 @@ function ringGps(){if(S.tab!=='home')return;if(ringMode==='km'||ringMode==='spee
 function ringCard(){
   const ws=weekStart(Date.now()),wk=done().filter(t=>t.date>=ws),wkm=wk.reduce((s,t)=>s+(t.dist||0),0)/1000,C=2*Math.PI*40;
   const recOn=rec.st!=='idle',m=ringMode==='auto'?(recOn?'km':'goal'):ringMode;
-  const fresh=!!T.ts&&Date.now()-T.ts<6000,sport=recOn?rec.sport:S.sport,v=SP(sport).v,demo=DEMO_DATA&&!fresh&&!recOn; // DEMO-DATEN
+  const fresh=!!T.ts&&Date.now()-T.ts<6000,sport=recOn?rec.sport:S.sport;
   let pr,big,unit='',t1,t2,t3;
   if(m==='goal'){pr=Math.min(1,wkm/(cfg.goal||1));big=Math.round(pr*100)+'%';t1='Wochenziel';t2=nf(wkm,1)+' von '+cfg.goal+' km';t3=wk.length+' Aktivität'+(wk.length===1?'':'en')+' diese Woche'}
   else{
-    const sp=fresh?T.sp:demo?v*(1+.15*Math.sin(Date.now()/2500)):0; // DEMO-DATEN
-    const dist=recOn?rec.dist:demo?v*2040:T.odo, mx=recOn?rec.max:demo?v*1.5:T.max;
-    const wait=!fresh&&!demo?'Warte auf GPS …':'';
-    if(m==='km'){pr=Math.min(1,dist/1000/(cfg.goal||1));big=nf(dist/1000,1);unit='km';t1=recOn?'Aktuelle Tour':'Tacho · Strecke';t2=nf(dist/1000,1)+' km · '+kmhS(sp)+' km/h';t3=wait||(recOn?'Zeit '+fmtClock(recEl()/1000):'seit Tacho-Start')+(demo?' · Demo':'')}
-    else{const sc=SP(sport).bike?45:(sport==='run'?20:9);pr=Math.min(1,sp*3.6/sc);big=kmhS(sp);unit='km/h';t1='Tacho';t2='Pace '+paceOf(sp)+' min/km';t3=wait||'Max '+kmhS(mx)+' km/h'+(demo?' · Demo':'')}
+    const sp=fresh?T.sp:0;
+    const dist=recOn?rec.dist:T.odo, mx=recOn?rec.max:T.max;
+    const wait=!fresh?'Warte auf GPS …':'';
+    if(m==='km'){pr=Math.min(1,dist/1000/(cfg.goal||1));big=nf(dist/1000,1);unit='km';t1=recOn?'Aktuelle Tour':'Tacho · Strecke';t2=nf(dist/1000,1)+' km · '+kmhS(sp)+' km/h';t3=wait||(recOn?'Zeit '+fmtClock(recEl()/1000):'seit Tacho-Start')}
+    else{const sc=SP(sport).bike?45:(sport==='run'?20:9);pr=Math.min(1,sp*3.6/sc);big=kmhS(sp);unit='km/h';t1='Tacho';t2='Pace '+paceOf(sp)+' min/km';t3=wait||'Max '+kmhS(mx)+' km/h'}
   }
   const col=pr>=1?'#5fd38a':'#fff';
   return '<div class="card" id="ringcard"><div class="goal"><div class="ring" data-act="ringmode" style="cursor:pointer"><svg viewBox="0 0 96 96" width="96" height="96"><circle cx="48" cy="48" r="40" fill="none" stroke="#262626" stroke-width="2"/><circle cx="48" cy="48" r="40" fill="none" stroke="'+col+'" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="'+(C*pr)+' '+C+'" transform="rotate(-90 48 48)"/><circle cx="'+(48+40*Math.sin(pr*2*Math.PI))+'" cy="'+(48-40*Math.cos(pr*2*Math.PI))+'" r="4.5" fill="'+col+'"/></svg><b>'+big+(unit?'<small>'+unit+'</small>':'')+'</b></div>'
@@ -1059,7 +1106,7 @@ async function loadWx(force){
   if(!force){if(Date.now()-WX.fail<12e4)return;if(d&&Date.now()-d.t<9e5&&hv([d.lat,d.lon],ll)<5000)return}
   WX.loading=true;if(!d)wxPaint();
   try{
-    const r=await fetch('https://api.open-meteo.com/v1/forecast?latitude='+ll[0].toFixed(3)+'&longitude='+ll[1].toFixed(3)+'&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,is_day&hourly=temperature_2m,precipitation_probability,weather_code,is_day&forecast_hours=7&wind_speed_unit=kmh&timezone=auto');
+    const r=await fx('https://api.open-meteo.com/v1/forecast?latitude='+ll[0].toFixed(3)+'&longitude='+ll[1].toFixed(3)+'&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,is_day&hourly=temperature_2m,precipitation_probability,weather_code,is_day&forecast_hours=7&wind_speed_unit=kmh&timezone=auto',null,12000);
     if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json(),c=j.current,h=j.hourly;
     const nd={t:Date.now(),lat:ll[0],lon:ll[1],place:d&&hv([d.lat,d.lon],ll)<15000?d.place:'',cur:{temp:c.temperature_2m,feel:c.apparent_temperature,rain:c.precipitation,code:c.weather_code,wind:c.wind_speed_10m,dir:c.wind_direction_10m,gust:c.wind_gusts_10m,day:c.is_day},
       h:[1,2,3,4,5].map(i=>({h:h.time[i].slice(11,13),temp:h.temperature_2m[i],pop:h.precipitation_probability[i],code:h.weather_code[i],day:h.is_day[i]}))};
@@ -1067,7 +1114,6 @@ async function loadWx(force){
     if(!nd.place)placeName(ll).then(n=>{if(n&&WX.d===nd){nd.place=n.split(',')[0];LS.set('wx',nd);wxPaint()}});
   }catch(e){
     WX.fail=Date.now();WX.err='Wetter nicht erreichbar (Internet?)';
-    if(DEMO_DATA&&!WX.d)WX.d={t:Date.now(),lat:ll[0],lon:ll[1],place:'Stuttgart',demo:true,cur:{temp:11.4,feel:9.1,rain:0,code:2,wind:14,dir:240,gust:27,day:1},h:[[14,11],[15,10],[16,9],[17,8],[18,7]].map((x,i)=>({h:String(x[0]),temp:x[1],pop:[5,10,35,60,40][i],code:[2,2,3,61,61][i],day:x[0]<17?1:0}))}; // DEMO-DATEN
   }
   WX.loading=false;wxPaint();
 }
@@ -1079,7 +1125,7 @@ function wxCard(){
    +'<div class="wxtop"><div><small style="color:var(--mut)">Wetter'+(d.place?' · '+esc(d.place):'')+'</small><div class="wt">'+Math.round(c.temp)+'°</div></div><div id="wxIcon" class="hero-ico">'+wImg(c.code,day)+'</div></div>'
    +'<h3 style="margin:6px 0 2px">'+wText(c.code)+', gefühlt '+Math.round(c.feel)+'°</h3><span class="hint">Wind '+Math.round(c.wind)+' km/h '+wxDir(c.dir)+(c.gust>c.wind+8?' · Böen '+Math.round(c.gust):'')+' · Regen '+nf(c.rain,1)+' mm</span>'
    +'<div class="wh">'+d.h.map(x=>'<div><i>'+x.h+' Uhr</i><span class="hi">'+wImg(x.code,x.day!==0)+'</span><b>'+Math.round(x.temp)+'°</b><small>'+(x.pop==null?'':x.pop+' %')+'</small></div>').join('')+'</div>'
-   +'<span class="hint">Stand '+age+(d.demo?' · Demo':'')+' · open-meteo.com</span></div>';
+   +'<span class="hint">Stand '+age+' · open-meteo.com</span></div>';
 }
 /* Animation hinter der Temperatur (aus WetterWerk, ruhig und sparsam) */
 const WxA=(()=>{
@@ -1131,7 +1177,7 @@ function homeHTML(){
   let h='<div class="ph">'+'<span class="logo">'+LOGO({s:34})+'<h1>tourwerk<small class="ver">v'+APP_VER+'</small></h1></span>'+'</div>';
   h+=ringCard()+wxCard();
   h+='<div class="streak'+(st?' on':'')+'" style="margin-top:4px"><span class="fl">🔥</span><div><b>'+(st?st+' Woche'+(st>1?'n':'')+' in Folge aktiv':'Eine Serie starten')+'</b><span class="hint">'+(st?'Bleib dran – eine Tour pro Woche hält die Serie.':'Geh diese Woche einmal nach draußen.')+'</span></div></div>';
-  if(stepDemo)h+=stepsHome(); // DEMO-SCHRITTE
+  h+=stepsHome();
   h+='<div class="sec"><h2>Touren in deiner Nähe</h2><button class="lnk" data-act="allnear">Alle ansehen</button></div>';
   if(S.offline)h+='<p class="hint">Offline-Modus aktiv.</p>';
   else if(near.loading&&!near.items.length)h+='<p class="hint">Suche '+SP(S.sport).list+' …</p>';
@@ -1146,11 +1192,11 @@ function homeHTML(){
 function feedCard(t){
   const dt=new Date(t.date),ph=t.photos||[],sp=SP(t.sport);
   const med=ph.length?'<div class="photos">'+ph.map(p=>'<img data-photo="'+p+'" alt="">').join('')+'</div><div class="inset"><canvas data-thumb="'+t.id+'"></canvas></div>':'<canvas class="big" data-thumb="'+t.id+'"></canvas>';
-  return '<div class="fc"><div class="fh"><div class="av">'+esc((cfg.name||'?')[0].toUpperCase())+'</div><div><b>'+esc(cfg.name)+'</b> '+(t.kind==='imp'?'hat eine Tour importiert.':sp.verb+'.')+'<small>'+dt.toLocaleDateString('de-DE',{day:'numeric',month:'long',year:'numeric'})+' um '+dt.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+(t.place?' · '+esc(t.place):'')+(t.demo?' · Demo':'')/* DEMO-DATEN */+'</small></div></div>'
+  return '<div class="fc"><div class="fh"><div class="av">'+esc((cfg.name||'?')[0].toUpperCase())+'</div><div><b>'+esc(cfg.name)+'</b> '+(t.kind==='imp'?'hat eine Tour importiert.':sp.verb+'.')+'<small>'+dt.toLocaleDateString('de-DE',{day:'numeric',month:'long',year:'numeric'})+' um '+dt.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+(t.place?' · '+esc(t.place):'')+'</small></div></div>'
    +'<h3 data-act="open" data-id="'+t.id+'" style="cursor:pointer">'+esc(t.name)+'</h3>'
    +(t.note?'<p class="hint" style="margin:0 2px 10px">› '+esc(t.note)+'</p>':'')
    +'<div class="fs"><div><i>Zeit</i><b>'+fmtT(t.dur)+'</b></div><div><i>Distanz</i><b>'+fmtKm(t.dist||0)+' km</b></div><div><i>Geschwindigkeit</i><b>'+kmhS(t.dur?t.dist/t.dur:0)+' km/h</b></div><div><i>Höhenmeter</i><b>'+Math.round(t.asc||0)+' m</b></div></div>'
-   +(stepDemo&&t.stepCount?'<p class="hint" style="margin:-4px 2px 10px">👣 '+fmtSteps(t.stepCount)+' Schritte <small>'+(NATIVE?'':'(Demo)')+'</small></p>':'') /* DEMO-SCHRITTE */
+   +(t.stepCount?'<p class="hint" style="margin:-4px 2px 10px">👣 '+fmtSteps(t.stepCount)+' Schritte</p>':'')
    +'<div class="media" data-act="open" data-id="'+t.id+'" style="cursor:pointer;height:240px">'+med+'</div>'
    +'<div class="fa"><button class="'+(t.fav?'on':'')+'" data-act="fav" data-id="'+t.id+'">'+ic('heart',26)+'</button><button data-act="photo" data-cam="1" data-id="'+t.id+'">'+ic('cam',26)+'</button>'+(gpxOn()?'<button data-act="share" data-id="'+t.id+'">'+ic('share',26)+'</button>':'')+'<button data-act="cardopen" data-id="'+t.id+'">'+ic('pic',26)+'</button></div></div>';
 }
@@ -1229,17 +1275,7 @@ async function sharePhotos(t){
   try{if(navigator.canShare&&navigator.canShare({files})){await navigator.share({files,title:t.name,text:t.name+(t.note?' – '+t.note:'')});return}}catch(e){if(e.name==='AbortError')return}
   files.forEach(f=>download(f.name,f,f.type));toast(files.length+' Foto(s) gespeichert');
 }
-function shareHTML(){
-  const d=done().slice().sort((a,b)=>b.date-a.date),dts=t=>new Date(t.date).toLocaleDateString('de-DE',{day:'numeric',month:'long',year:'numeric'});
-  let h='<div class="ph"><h1 style="flex:1">teilen</h1></div><p class="hint">Teile Tour, Route und Fotos oder gestalte ein Bild mit deinen Tourdaten auf Foto oder Themen-Hintergrund.</p>';
-  h+=d.map(t=>{const n=(t.photos||[]).length;return '<div class="pgroup"><h3>'+esc(t.name)+'</h3><span class="hint">'+dts(t)+' · '+fmtKm(t.dist||0)+' km'+(n?' · '+n+' Foto'+(n===1?'':'s'):'')+'</span>'
-    +'<div class="row" style="margin-top:10px"><button class="btn sm" data-act="cardopen" data-id="'+t.id+'">'+ic('pic',16)+' Bild mit Tourdaten</button>'
-    +(n?'<button class="btn sm g" data-act="tshare" data-id="'+t.id+'">'+ic('share',16)+' Fotos teilen</button>':'<button class="btn sm g" data-act="photo" data-cam="1" data-id="'+t.id+'">'+ic('cam',16)+' Foto aufnehmen</button>')
-    +(gpxOn()?'<button class="btn sm g" data-act="share" data-id="'+t.id+'">'+ic('share',16)+' Route (GPX)</button>':'')+'</div></div>'}).join('');
-  if(!d.length)h+='<p class="hint">Noch keine abgeschlossenen Touren. Nach der ersten Aufzeichnung kannst du sie hier teilen.</p>';
-  h+='<div class="sec"><h2>Fotos &amp; Erinnerungen</h2><button class="lnk" data-act="tophotos">'+ic('chevr',22)+'</button></div>';
-  return h;
-}
+
 function photosHTML(){
   const d=done(),has=t=>(t.photos&&t.photos.length)||t.note,A=d.filter(has),B=d.filter(t=>!has(t)),total=d.reduce((n,t)=>n+(t.photos||[]).length,0);
   let h='<div class="ph"><button class="back" data-act="profback">'+ic('back',20)+'</button><h1 style="flex:1;margin-left:12px">Fotos &amp; Erinnerungen</h1></div><p class="hint">'+total+' Foto'+(total===1?'':'s')+' in '+A.length+' Touren. Fotos nimmst du während der Aufnahme auf oder fügst sie hier einer Tour hinzu. Teilen geht pro Tour.</p>';
@@ -1253,11 +1289,11 @@ function photosHTML(){
   return h;
 }
 function profileHTML(){
-  const a=agg(),all=tours(),plans=all.filter(t=>t.kind==='plan').length,used=[...new Set(done().map(t=>spk(t.sport)))],unl=ACH.filter(x=>x[3](a)).length,reg=demoRegions().concat(LS.get('regions',[])) /* DEMO-DATEN */,st=a.str;
+  const a=agg(),all=tours(),plans=all.filter(t=>t.kind==='plan').length,used=[...new Set(done().map(t=>spk(t.sport)))],unl=ACH.filter(x=>x[3](a)).length,reg=LS.get('regions',[]),st=a.str;
   let h='<div class="ph"><span></span><div style="display:flex;gap:10px"><button class="icb" data-act="exportall" title="Sicherung">'+ic('share',22)+'</button><button class="icb" data-act="settings" title="Einstellungen">'+ic('gear',22)+'</button></div></div>';
   h+='<div class="prof"><div class="av xl">'+esc((cfg.name||'?')[0].toUpperCase())+'</div><h1>'+esc(cfg.name)+'</h1><div class="chips" style="margin:0">'+(used.length?used:['hike']).map(k=>'<span class="chip out">'+SPORTS[k].n+'</span>').join('')+'</div></div>';
   h+='<div class="ftiles" style="margin-top:20px"><div class="ft" data-act="mine"><b>'+plans+'</b><div>Geplante Touren'+ic('tours',22)+'</div></div><div class="ft" data-act="mine"><b>'+a.n+'</b><div>Abgeschlossene Touren'+ic('chevr',20)+'</div></div><div class="ft" data-act="tophotos"><b>'+a.ph+'</b><div>Fotos'+ic('cam',22)+'</div></div><div class="ft" data-act="toach"><b>'+unl+'</b><div>Errungenschaften ✦</div></div></div>';
-  h+='<div class="sec"><h2>Statistiken</h2></div><div class="st3"><div><i>Gemachte Touren</i><b>'+a.n+'</b></div><div><i>Distanz</i><b>'+nf(a.dist/1000,0)+' km</b></div><div><i>Zeit</i><b>'+fmtT(a.dur)+'</b></div></div><div class="st3"><div><i>Höhenmeter</i><b>'+nf(a.asc,0)+' m</b></div><div><i>Längste Tour</i><b>'+fmtKm(a.maxD)+' km</b></div><div><i>Serie</i><b>'+st+' Wo.</b></div></div>'+(stepDemo?'<div class="st3"><div><i>Schritte (Demo)</i><b>'+fmtSteps(done().reduce((s,t)=>s+(t.stepCount||0),0))+'</b></div></div>':''); // DEMO-SCHRITTE
+  h+='<div class="sec"><h2>Statistiken</h2></div><div class="st3"><div><i>Gemachte Touren</i><b>'+a.n+'</b></div><div><i>Distanz</i><b>'+nf(a.dist/1000,0)+' km</b></div><div><i>Zeit</i><b>'+fmtT(a.dur)+'</b></div></div><div class="st3"><div><i>Höhenmeter</i><b>'+nf(a.asc,0)+' m</b></div><div><i>Längste Tour</i><b>'+fmtKm(a.maxD)+' km</b></div><div><i>Serie</i><b>'+st+' Wo.</b></div></div>'+'<div class="st3"><div><i>Schritte auf Touren</i><b>'+fmtSteps(done().reduce((s,t)=>s+(t.stepCount||0),0))+'</b></div></div>';
   h+='<div id="pmap"></div><canvas id="wchart"></canvas>';
   h+='<div class="sec"><h2>Fotos &amp; Erinnerungen</h2><button class="lnk" data-act="tophotos">'+ic('chevr',22)+'</button></div><p class="hint">Fotos und Notizen pro Tour ansehen, teilen und als Bild mit Tourdaten gestalten.</p>';
   h+='<div class="sec"><h2>Karten</h2><button class="lnk" data-act="tooff">'+ic('chevr',22)+'</button></div>';
@@ -1286,18 +1322,19 @@ function settingsHTML(){
   +'<div class="fld"><label>OpenRouteService-API-Key (kostenlos auf openrouteservice.org, bleibt nur auf diesem Gerät)</label><input class="t" id="s_key" value="'+esc(cfg.key)+'" autocomplete="off"></div>'
   +'<div class="row"><button class="btn p f" data-act="savesettings">Speichern</button></div>'
   +'<div class="tog"><span>🔊 Sprachansage bei Navigation</span><button class="sw '+(voiceOn?'on':'')+'" data-act="voice"></button></div>'
+  +'<div class="tog"><div><b>Bildschirm bei Aufnahme anlassen</b><div class="hint" style="margin:2px 0 0">Aus spart Akku. Die Aufzeichnung läuft auch bei gesperrtem Bildschirm weiter. Im Tacho und bei Navigation bleibt er immer an.</div></div><button class="sw '+(LS.get('keepon',false)?'on':'')+'" data-act="keeptgl"></button></div>'
   +'<div class="sec"><h2>Feedback</h2></div><div class="row"><button class="btn g f" data-act="feedback">Feedback senden</button></div>'
   +'<div class="sec"><h2>Updates</h2></div><div class="tog"><div><b>Beim Öffnen nach Updates suchen</b><div class="hint" style="margin:2px 0 0">Prüft bei GitHub, ob eine neue Version da ist</div></div><button class="sw '+(LS.get('autoupd',true)?'on':'')+'" data-act="updtgl"></button></div><div class="row"><button class="btn g f" data-act="updnow">Jetzt nach Updates suchen</button></div>'+(LS.get('updlog',null)?'<p class="hint">Letzte Prüfung '+new Date(LS.get('updlog').t).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' · installiert '+APP_VER+' · '+esc(LS.get('updlog').r)+'</p>':'')
   +'<div class="sec"><h2>Teilen</h2></div><div class="tog"><div><b>GPX-Datei teilen</b><div class="hint" style="margin:2px 0 0">Zeigt „GPX teilen“ im Teilen-Fenster der Touren</div></div><button class="sw '+(gpxOn()?'on':'')+'" data-act="gpxtgl"></button></div>'
-  +'<div class="sec"><h2>Intro</h2></div><div class="tog"><div><b>Intro beim Start</b><div class="hint" style="margin:2px 0 0">Kurze Animation beim Öffnen der App</div></div><button class="sw '+(LS.get('intro',true)?'on':'')+'" data-act="introtgl"></button></div><div class="row"><button class="btn g f" data-act="intro">Intro ansehen</button><button class="btn g f" data-act="onbshow">Einführung ansehen</button></div>'
+  +'<div class="sec"><h2>Intro</h2></div><div class="tog"><div><b>Intro beim Start</b><div class="hint" style="margin:2px 0 0">Kurze Animation beim Öffnen der App</div></div><button class="sw '+(LS.get('intro',true)?'on':'')+'" data-act="introtgl"></button></div><div class="row"><button class="btn g f" data-act="intro">Intro ansehen</button><button class="btn g f" data-act="onbshow">Einführung ansehen</button></div><div class="row"><button class="btn g f" data-act="newsshow">Neuigkeiten ansehen</button></div>'
   +'<div class="sec"><h2>Kartenstil</h2></div><div class="chips">'+Object.keys(STYLES).map(k=>'<button class="chip '+(S.base===k?'on':'')+'" data-act="base" data-v="'+k+'">'+STYLES[k].n+'</button>').join('')+'</div>'
   +'<div class="sec"><h2>Daten</h2></div><div class="row"><button class="btn g f" data-act="exportall">Sicherung exportieren</button><button class="btn g f" data-act="importall">Sicherung importieren</button></div>'
-  +'<p class="hint">Die Sicherung enthält Touren, Offline-Regionen (ohne Kacheln) und Einstellungen, aber keine Fotos.</p>'
+  +'<p class="hint">Die Sicherung enthält Touren, Offline-Regionen (ohne Kacheln), Einstellungen und auf Wunsch die Fotos (bis 12 MB).</p>'
   +'<div class="row"><button class="btn d" data-act="wipe">Alle Touren löschen</button></div>'
   +'<p class="hint" style="margin-top:20px">Tourwerk '+APP_VER+' · Ruhepol-Design · Karten © OpenStreetMap-Mitwirkende, OpenTopoMap, CyclOSM, Esri · Routing & Höhen: openrouteservice.org · Touren & Sehenswürdigkeiten: Overpass API</p>';
 }
 function offlineHTML(){
-  const reg=demoRegions().concat(LS.get('regions',[])); // DEMO-DATEN
+  const reg=LS.get('regions',[]);
   let h='<div class="ph"><h1>Offline</h1></div>';
   h+='<div class="tog"><div><b>Offline-Modus</b><div class="hint" style="margin:2px 0 0">Nur gespeicherte Karten nutzen, kein Datenverbrauch</div></div><button class="sw '+(S.offline?'on':'')+'" data-act="offtgl"></button></div>';
   h+='<div class="sec"><h2>Meine Karten</h2><span class="hint" id="tcount"></span></div>';
@@ -1338,22 +1375,22 @@ document.addEventListener('click',e=>{
     case 'clearwp':S.wps=[];changed();break;
     case 'saveplan':savePlan();break;
     case 'edit':{const r=S.route;S.meta={id:r.id,name:r.name,date:r.date};S.sport=r.sport;S.wps=r.wps.map(w=>({lat:w.lat,lng:w.lng}));S.view='plan';render();changed()}break;
-    case 'savecur':{const r=S.route,nm=prompt('Name der Tour:',r.name||defName(r.sport));if(nm===null)break;const t=saveTour({name:nm||r.name,kind:r.kind==='osm'?'plan':r.kind,src:r.kind==='osm'?'osm':undefined,osmId:r.osmId,sport:r.sport,coords:r.coords.map(r5),dist:r.dist,dur:r.dur,asc:r.asc,desc:r.desc,steps:r.steps||[]});if(t){toast('Tour gespeichert');showDetail(mkRoute(t),false)}}break;
+    case 'savecur':{const r=S.route;dlg({t:'Name der Tour',input:r.name||defName(r.sport),ok:'Speichern'}).then(nm=>{if(nm===null)return;const t=saveTour({name:nm||r.name,kind:r.kind==='osm'?'plan':r.kind,src:r.kind==='osm'?'osm':undefined,osmId:r.osmId,sport:r.sport,coords:r.coords.map(r5),dist:r.dist,dur:r.dur,asc:r.asc,desc:r.desc,steps:r.steps||[]});if(t){toast('Tour gespeichert');showDetail(mkRoute(t),false)}})}break;
     case 'gpxcur':{const r=S.route;download(fname(r)+'.gpx',toGPX(r),'application/gpx+xml')}break;
     case 'go':{S.sport=S.route.sport;LS.set('sport',S.sport);const r=S.route;setTab('rec');recStart(true);if(!nav.on)navStart(r)}break;
     case 'steps':S.showSteps=!S.showSteps;renderSheet();break;
     case 'step':{const c=S.route.coords[+b.dataset.i];if(c)map.flyTo([c[0],c[1]],17)}break;
     case 'rstart':{const wn=$('#withnav');recStart(!!(wn&&wn.checked))}break;
     case 'rpause':recPause();break;
-    case 'rstop':if(confirm('Aufnahme beenden und speichern?'))recStop();break;
+    case 'rstop':dlg({t:'Aufnahme beenden?',msg:'Die Tour wird gespeichert.',ok:'Beenden',no:'Weiter aufzeichnen'}).then(v=>{if(v)recStop()});break;
     case 'mapmin':S.sh='min';if(S.tab==='tacho')S.tab='rec';render();break;
     case 'tacho':S.sh='half';render();break;
     case 'hr':hrConnect();break;
     case 'ringmode':{const o=['auto','km','speed','goal'];ringMode=o[(o.indexOf(ringMode)+1)%4];LS.set('ringmode',ringMode);ringGps();render();toast('Ring: '+RING_NAMES[ringMode])}break;
     case 'tophotos':if(S.tab!=='profile')setTab('profile');S.pv='photos';render();break;
-    case 'pdel':if(confirm('Foto löschen?')){patchTour(b.dataset.tid,t=>{t.photos=(t.photos||[]).filter(x=>x!=id)});idbDel('photos',[id]);render()}break;
+    case 'pdel':{const tid=b.dataset.tid;dlg({t:'Foto löschen?',ok:'Löschen',danger:1}).then(v=>{if(!v)return;patchTour(tid,t=>{t.photos=(t.photos||[]).filter(x=>x!=id)});idbDel('photos',[id]);render()})}break;
     case 'tshare':{const t=findTour(id);if(t)sharePhotos(t)}break;
-    case 'note1':{const t=findTour(id),n=prompt('Erinnerung zu „'+(t&&t.name)+'“:',(t&&t.note)||'');if(n!==null){patchTour(id,x=>{x.note=n.trim()});render()}}break;
+    case 'note1':{const t=findTour(id);dlg({t:'Erinnerung',msg:'Zu „'+(t&&t.name)+'“',input:(t&&t.note)||'',ok:'Speichern'}).then(n=>{if(n!==null){patchTour(id,x=>{x.note=n.trim()});render()}})}break;
     case 'cardopen':{const t=findTour(id);if(!t)break;S.cardBack={tab:S.tab,pv:S.pv};S.cardFor=id;if(CARD.bg!=='photo'||!CARD.img)CARD.bg=({hike:0,run:3,bike:5,road:5,mtb:3})[spk(t.sport)]||0;setTab('profile');S.pv='card';render();if((t.photos||[]).length){const f=t.photos[0];idbGet('photos',f).then(bl=>bl&&createImageBitmap(bl)).then(bm=>{if(bm&&S.pv==='card'&&S.cardFor==id){CARD.img=bm;CARD.bg='photo';cardRefresh()}})}}break;
     case 'cardback':{const bk=S.cardBack||{tab:'profile',pv:'main'};setTab(bk.tab);if(bk.tab==='profile'){S.pv=bk.pv;render()}}break;
     case 'cardbg':CARD.bg=+id;cardRefresh();break;
@@ -1379,15 +1416,15 @@ document.addEventListener('click',e=>{
     case 'photo':addPhoto(id,id==='rec'||!!b.dataset.cam);break;
     case 'fav':patchTour(id,t=>{t.fav=!t.fav});render();break;
     case 'share':{const t=findTour(id);if(t)shareTour(t)}break;
-    case 'ren':{const t=findTour(id);if(t){const nm=prompt('Neuer Name:',t.name);if(nm){patchTour(id,x=>{x.name=nm});S.route.name=nm;render()}}}break;
-    case 'del':if(confirm('Tour wirklich löschen?')){delTour(id);closeRoute()}break;
+    case 'ren':{const t=findTour(id);if(t)dlg({t:'Tour umbenennen',input:t.name,ok:'Speichern'}).then(nm=>{if(nm&&nm.trim()){patchTour(id,x=>{x.name=nm.trim()});if(S.route)S.route.name=nm.trim();render()}})}break;
+    case 'del':dlg({t:'Tour wirklich löschen?',msg:'Fotos und Notizen dieser Tour werden mit gelöscht.',ok:'Löschen',danger:1}).then(v=>{if(v){delTour(id);closeRoute()}});break;
     case 'import':$('#gpxin').click();break;
     case 'locate':locate(false);break;
     case 'layers':{const lb=$('#layerbox');lb.hidden=!lb.hidden;lb.innerHTML=Object.keys(STYLES).map(k=>'<button class="'+(S.base===k?'on':'')+'" data-act="base" data-v="'+k+'">'+STYLES[k].n+'</button>').join('')}break;
     case 'base':setBase(v);$('#layerbox').hidden=true;if(isPage())render();else if(S.offSel)dlEstimate();toast('Karte: '+STYLES[v].n);break;
     case 'offtgl':S.offline=!S.offline;LS.set('offline',S.offline);setBase(S.base);poiGroup.clearLayers();poi.b=null;toast(S.offline?'Offline-Modus an':'Offline-Modus aus');render();break;
     case 'gorec':setTab('rec');break;
-    case 'goal':{const g=prompt('Wochenziel in km:',cfg.goal);if(g&&+g>0){cfg.goal=Math.round(+g);LS.set('goal',cfg.goal);render()}}break;
+    case 'goal':dlg({t:'Wochenziel in km',input:cfg.goal,num:1,ok:'Speichern'}).then(g=>{if(g&&+g>0){cfg.goal=Math.round(+g);LS.set('goal',cfg.goal);render()}});break;
     case 'allnear':S.lm='near';S.view='list';S.sh='half';setTab('tours');break;
     case 'mine':S.lm='mine';S.view='list';S.sh='half';setTab('tours');break;
     case 'toach':{const e2=$('#ach');if(e2)e2.scrollIntoView({behavior:'smooth'})}break;
@@ -1396,16 +1433,18 @@ document.addEventListener('click',e=>{
     case 'profback':S.pv='main';render();break;
     case 'savesettings':cfg.name=$('#s_name').value.trim()||'Ich';cfg.goal=Math.max(1,Math.round(+$('#s_goal').value||20));cfg.key=$('#s_key').value.trim();LS.set('name',cfg.name);LS.set('goal',cfg.goal);LS.set('orskey',cfg.key);toast('Gespeichert');break;
     case 'voice':voiceOn=!voiceOn;LS.set('voice',voiceOn);render();if(voiceOn)say('Sprachansage an');break;
-    case 'exportall':download('tourwerk-sicherung-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify({app:'tourwerk',v:1,tours:realTours(),regions:LS.get('regions',[]),settings:{name:cfg.name,goal:cfg.goal}}),'application/json');break;
+    case 'keeptgl':LS.set('keepon',!LS.get('keepon',false));wl.sync();render();break;
+    case 'newsshow':showNews(true);break;
+    case 'exportall':exportAll();break;
     case 'importall':$('#bakin').click();break;
-    case 'wipe':if(confirm('Wirklich ALLE Touren löschen?')){realTours().forEach(t=>t.photos&&idbDel('photos',t.photos));LS.set('tours',[]);render()}break;
+    case 'wipe':dlg({t:'Wirklich ALLE Touren löschen?',msg:'Alle '+tours().length+' Touren samt Fotos und Notizen werden gelöscht. Das lässt sich nicht rückgängig machen.',ok:'Alles löschen',danger:1}).then(v=>{if(!v)return;idbClear('photos');idbClear('tours');TOURS=[];render()});break;
     case 'offsel':S.offSel=true;S.tab='offline';render();break;
     case 'offcancel':dl.cancel=true;S.offSel=false;render();break;
     case 'dlgo':dlStart();break;
     case 'dlstop':dl.cancel=true;break;
-    case 'regshow':{const r=demoRegions().concat(LS.get('regions',[])).find(x=>x.id==id);if(r){setBase(r.style);S.view='list';setTab('tours');map.fitBounds([[r.b[0],r.b[1]],[r.b[2],r.b[3]]])}}break;
-    case 'regdel':if(confirm('Offline-Karte löschen?'))delRegion(id);break;
-    case 'tilesclear':if(confirm('Alle Offline-Kacheln löschen?'))idbClear('tiles').then(()=>{LS.set('regions',[]);render()});break;
+    case 'regshow':{const r=LS.get('regions',[]).find(x=>x.id==id);if(r){setBase(r.style);S.view='list';setTab('tours');map.fitBounds([[r.b[0],r.b[1]],[r.b[2],r.b[3]]])}}break;
+    case 'regdel':dlg({t:'Offline-Karte löschen?',ok:'Löschen',danger:1}).then(v=>{if(v)delRegion(id)});break;
+    case 'tilesclear':dlg({t:'Alle Offline-Kacheln löschen?',ok:'Löschen',danger:1}).then(v=>{if(v)idbClear('tiles').then(()=>{LS.set('regions',[]);render()})});break;
   }
 });
 
@@ -1414,23 +1453,34 @@ let _st;
 $('#q').addEventListener('input',e=>{
   clearTimeout(_st);const v=e.target.value.trim(),sr=$('#sr');if(v.length<3){sr.style.display='none';return}
   _st=setTimeout(async()=>{
-    try{const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=5&accept-language=de&q='+encodeURIComponent(v));const j=await r.json();
+    try{const r=await fx('https://nominatim.openstreetmap.org/search?format=json&limit=5&accept-language=de&q='+encodeURIComponent(v),null,10000);const j=await r.json();
       sr.innerHTML=j.map((o,i)=>'<div data-i="'+i+'">'+esc(o.display_name)+'</div>').join('')||'<div>Nichts gefunden</div>';sr.style.display='block';
       sr.onclick=ev=>{const d=ev.target.closest('[data-i]');if(!d)return;const o=j[d.dataset.i];S.follow=false;map.setView([+o.lat,+o.lon],12);$('#q').value=o.display_name.split(',')[0];sr.style.display='none';$('#q').blur();if(S.view==='list'&&S.lm==='near')loadNear(true)};
     }catch(err){sr.style.display='none'}
   },450);
 });
 
+/* ---------- Zurück-Taste (Android): schließt erst offene Fenster ---------- */
+window.onBack=()=>{
+  if(dlgClose())return 1;
+  const vis=id=>{const e=document.getElementById(id);return e&&!e.hidden&&e.style.display!=='none'};
+  if(vis('upd')){closeUpd();return 1}
+  if(vis('fb')){$('#fb').hidden=true;return 1}
+  if(vis('onb')){onbDone();return 1}
+  if(vis('done')){const d=$('#done');d.hidden=true;d.innerHTML='';return 1}
+  if(!$('#layerbox').hidden){$('#layerbox').hidden=true;return 1}
+  if(S.offSel){S.offSel=false;render();return 1}
+  if(S.tab==='profile'&&S.pv!=='main'){S.pv='main';render();return 1}
+  if(S.tab==='tours'&&S.view!=='list'&&!nav.on){closeRoute();return 1}
+  if(S.tab!=='home'){setTab('home');return 1}
+  return 0;
+};
+
 /* ---------- Start ---------- */
+try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){} // Fotos, Touren und Karten vor dem Aufräumen durch Android schützen
 setTab('home');
 if(LS.get('intro',true))showIntro();else{const e=document.getElementById('intro');if(e)e.style.display='none';afterIntro()}
 locate(true);
 if(!cfg.key)setTimeout(()=>toast('Tipp: Im Profil unter ⚙ den OpenRouteService-Key eintragen'),1200);
-setTimeout(()=>{
-  const d=LS.get('draft',null);
-  if(d&&d.pts&&d.pts.length>1&&confirm('Unterbrochene Aufnahme ('+fmtKm(d.dist)+' km) gefunden. Als Tour speichern?')){
-    saveTour({id:d.start||Date.now(),date:d.start,name:defName(d.sport),kind:'rec',sport:d.sport,coords:d.pts,times:d.times,dist:d.dist,dur:d.moving||d.dist/SP(d.sport).v,asc:d.asc,desc:d.desc,photos:d.photos||[],stepCount:d.stepCount /* DEMO-SCHRITTE */});toast('Tour gespeichert');render();
-  }
-  LS.del('draft');
-},1500);
+loadTours().then(()=>{render();return recRecover()}).catch(()=>{});
 window.addEventListener('resize',()=>{if(!isPage()&&S.tab==='tours')drawElev();placeFrame()});

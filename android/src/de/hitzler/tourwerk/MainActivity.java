@@ -26,10 +26,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Calendar;
-import java.util.Date;
 import java.util.Locale;
 
 public class MainActivity extends Activity implements SensorEventListener {
@@ -39,14 +36,18 @@ public class MainActivity extends Activity implements SensorEventListener {
   Uri camUri;
   GeolocationPermissions.Callback geoCb;
   String geoOrigin;
-  SharedPreferences sp;
   SensorManager sm;
-  volatile long lastTotal = 0;
   boolean recording = false;
+  android.speech.tts.TextToSpeech tts;
+  boolean ttsReady = false;
+  String ttsPending;
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
-    sp = getSharedPreferences("steps", MODE_PRIVATE);
+    final SharedPreferences sp = getSharedPreferences("steps", MODE_PRIVATE);
+    TrackService.ui = this;
+    recording = TrackService.running;
+    StepJob.schedule(this);
     FrameLayout root = new FrameLayout(this);
     root.setBackgroundColor(Color.BLACK);
     web = new WebView(this);
@@ -153,23 +154,26 @@ public class MainActivity extends Activity implements SensorEventListener {
   }
 
   // ---- Schritte ----
-  static String day(long t) { return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date(t)); }
-  @Override public void onSensorChanged(SensorEvent e) {
-    long t = (long) e.values[0]; lastTotal = t;
-    String today = day(System.currentTimeMillis());
-    SharedPreferences.Editor ed = sp.edit();
-    String ld = sp.getString("ld", ""); long lt = sp.getLong("lt", -1), base;
-    if (!today.equals(ld)) { base = lt < 0 ? t : (lt <= t ? lt : 0); ed.putLong("b_" + today, base); }
-    else { base = sp.getLong("b_" + today, t); if (lt > t) { base = 0; ed.putLong("b_" + today, 0); } }
-    ed.putLong("d_" + today, Math.max(0, t - base)).putString("ld", today).putLong("lt", t).apply();
-  }
+  @Override public void onSensorChanged(SensorEvent e) { Steps.update(this, (long) e.values[0]); }
   @Override public void onAccuracyChanged(Sensor s, int a) {}
-  long stepsToday() { return sp.getLong("d_" + day(System.currentTimeMillis()), 0); }
-  long stepsWeek() {
-    Calendar c = Calendar.getInstance(); c.setFirstDayOfWeek(Calendar.MONDAY);
-    int back = (c.get(Calendar.DAY_OF_WEEK) + 5) % 7; long sum = 0;
-    for (int i = 0; i <= back; i++) { sum += sp.getLong("d_" + day(c.getTimeInMillis()), 0); c.add(Calendar.DAY_OF_YEAR, -1); }
-    return sum;
+
+  // ---- Sprachausgabe (die WebView kann keine Web-Sprachausgabe) ----
+  void speak(final String t) {
+    runOnUiThread(() -> {
+      if (tts == null) {
+        ttsPending = t;
+        tts = new android.speech.tts.TextToSpeech(getApplicationContext(), st -> {
+          if (st != android.speech.tts.TextToSpeech.SUCCESS) { tts = null; return; }
+          try {
+            tts.setLanguage(Locale.GERMANY);
+            tts.setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
+          } catch (Exception e) {}
+          ttsReady = true;
+          if (ttsPending != null) { tts.speak(ttsPending, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "tw"); ttsPending = null; }
+        });
+      } else if (ttsReady) tts.speak(t, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "tw");
+      else ttsPending = t;
+    });
   }
 
   // ---- Brücke zur Web-App ----
@@ -177,29 +181,38 @@ public class MainActivity extends Activity implements SensorEventListener {
     @JavascriptInterface public void keepOn(boolean on) {
       runOnUiThread(() -> { if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); });
     }
-    @JavascriptInterface public void rec(boolean on) {
+    /** Ortungsdienst: mode 0 = nur Ortung (Navigation), 1 = Aufnahme fortsetzen, 2 = neue Aufnahme. */
+    @JavascriptInterface public void track(boolean on, int mode) {
       recording = on;
+      if (on && mode == 2) TrackService.clear(MainActivity.this);
+      if (on) TrackService.logging = mode >= 1; else TrackService.flush();
+      getSharedPreferences("trk", MODE_PRIVATE).edit().putBoolean("log", on && mode >= 1).apply();
       runOnUiThread(() -> {
         Intent i = new Intent(MainActivity.this, TrackService.class);
         try { if (on) startForegroundService(i); else stopService(i); } catch (Exception e) {}
       });
     }
+    @JavascriptInterface public boolean trackActive() { return TrackService.running && TrackService.logging; }
+    @JavascriptInterface public int fixCount() { return TrackService.count(MainActivity.this); }
+    @JavascriptInterface public String fixes(int from) { return TrackService.since(MainActivity.this, from); }
+    @JavascriptInterface public void trackClear() {
+      TrackService.logging = false;
+      getSharedPreferences("trk", MODE_PRIVATE).edit().putBoolean("log", false).apply();
+      TrackService.clear(MainActivity.this);
+    }
+    @JavascriptInterface public void say(String t) { speak(t); }
+    @JavascriptInterface public void sayStop() { runOnUiThread(() -> { ttsPending = null; try { if (tts != null) tts.stop(); } catch (Exception e) {} }); }
+    @JavascriptInterface public boolean canOverlay() { return android.provider.Settings.canDrawOverlays(MainActivity.this); }
+    @JavascriptInterface public void askOverlay() {
+      runOnUiThread(() -> { try { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))); } catch (Exception e) {} });
+    }
     @JavascriptInterface public String deviceInfo() { return Build.MANUFACTURER + " " + Build.MODEL + " · Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")"; }
-    @JavascriptInterface public void openUrl(String url) {
-      if (!url.startsWith("https://")) return;
-      runOnUiThread(() -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception e) { Toast.makeText(MainActivity.this, "Konnte nicht geöffnet werden", Toast.LENGTH_SHORT).show(); } });
-    }
-    @JavascriptInterface public void mail(String to, String subject, String body) {
-      runOnUiThread(() -> { try {
-        Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).putExtra(Intent.EXTRA_EMAIL, new String[]{to}).putExtra(Intent.EXTRA_SUBJECT, subject).putExtra(Intent.EXTRA_TEXT, body);
-        startActivity(i);
-      } catch (Exception e) { Toast.makeText(MainActivity.this, "Keine E-Mail-App gefunden", Toast.LENGTH_SHORT).show(); } });
-    }
     @JavascriptInterface public boolean canInstall() { return getPackageManager().canRequestPackageInstalls(); }
     @JavascriptInterface public void allowInstall() {
       runOnUiThread(() -> { try { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))); } catch (Exception e) {} });
     }
-    @JavascriptInterface public void installUpdate(String url, String sha) {
+    @JavascriptInterface public void installUpdate(String url, String sha, boolean reopen) {
+      getSharedPreferences("upd", MODE_PRIVATE).edit().putBoolean("reopen", reopen).apply();
       new Thread(() -> {
         try {
           if (!url.startsWith("https://")) throw new Exception("Ungültige Adresse");
@@ -233,9 +246,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         } catch (Exception e) { js("onUpdError(" + JSONObject.quote(String.valueOf(e.getMessage())) + ")"); }
       }).start();
     }
-    @JavascriptInterface public long stepsTotal() { return lastTotal; }
-    @JavascriptInterface public long stepsToday() { return MainActivity.this.stepsToday(); }
-    @JavascriptInterface public long stepsWeek() { return MainActivity.this.stepsWeek(); }
+    @JavascriptInterface public long stepsTotal() { return Steps.lastTotal; }
+    @JavascriptInterface public long stepsToday() { return Steps.today(MainActivity.this); }
+    @JavascriptInterface public long stepsWeek() { return Steps.week(MainActivity.this); }
     @JavascriptInterface public void shareText(String title, String text) {
       runOnUiThread(() -> { Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, title); startActivity(Intent.createChooser(i, null)); });
     }
@@ -273,10 +286,15 @@ public class MainActivity extends Activity implements SensorEventListener {
   }
 
   @Override public void onBackPressed() {
-    web.evaluateJavascript("(function(){try{if(typeof S!=='undefined'&&typeof setTab==='function'){if(!document.getElementById('done').hidden){document.getElementById('done').hidden=true;return 1}if(S.tab!=='home'&&rec.st==='idle'){setTab('home');return 1}}}catch(e){}return 0})()", v -> { if (!"1".equals(v)) { if (recording) moveTaskToBack(true); else finish(); } });
+    web.evaluateJavascript("(function(){try{return window.onBack?onBack():0}catch(e){return 0}})()", v -> { if (!"1".equals(v)) { if (recording) moveTaskToBack(true); else finish(); } });
   }
   void js(String code) { runOnUiThread(() -> web.evaluateJavascript("try{" + code + "}catch(e){}", null)); }
   @Override protected void onResume() { super.onResume(); web.onResume(); js("window.onResume&&window.onResume()"); }
   @Override protected void onPause() { super.onPause(); if (!recording) web.onPause(); }
-  @Override protected void onDestroy() { if (sm != null) sm.unregisterListener(this); super.onDestroy(); }
+  @Override protected void onDestroy() {
+    if (TrackService.ui == this) TrackService.ui = null;
+    if (sm != null) sm.unregisterListener(this);
+    try { if (tts != null) tts.shutdown(); } catch (Exception e) {}
+    super.onDestroy();
+  }
 }

@@ -1,11 +1,11 @@
 {
   "app": "Tourwerk",
   "package": "de.hitzler.tourwerk",
-  "version": "3.6",
-  "versionCode": 36,
-  "url": "https://raw.githubusercontent.com/catcar727/tourwerk/main/apk/tourwerk-3.6-release.apk",
-  "size": 144089,
-  "sha256": "17eae3896954a7e6813dfaccd51047f0f0b6d37c9003319765f60d8196f444d8",
-  "date": "2026-11-27",
-  "notes": "Tourwerk 3.6\n- Update-Prüfung überarbeitet (einfachere Abfrage ohne Zusatz-Header)\n- Einstellungen → Updates zeigt jetzt das Ergebnis der letzten Prüfung"
+  "version": "3.7",
+  "versionCode": 37,
+  "url": "https://raw.githubusercontent.com/catcar727/tourwerk/main/apk/tourwerk-3.7-release.apk",
+  "size": 152527,
+  "sha256": "4951aac09d3725c012cb1b1608ee76c77867c455f81fce90b1fa40cf168427cb",
+  "date": "2026-12-05",
+  "notes": "Tourwerk 3.7\n- Aufzeichnung läuft im Android-Dienst, auch bei gesperrtem Bildschirm\n- Sprachansage der Navigation funktioniert jetzt\n- Touren in größerem Speicher, bisherige werden übernommen\n- Beim Beenden wird erst gespeichert, dann nach dem Namen gefragt\n- Sicherung auf Wunsch mit Fotos\n- Touren in der Nähe: letzter Stand bei überlasteten Servern\n- Nach dem Update öffnet sich Tourwerk wieder von selbst"
 }
