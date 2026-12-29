@@ -187,6 +187,7 @@ function updatePos(p){
   if(S.follow&&!isPage())map.setView(ll,Math.max(map.getZoom(),16),{animate:true});
 }
 const NATIVE=!!window.TW; /* APK: Brücke zur Android-Hülle */
+const U=window.U||null; /* nur Direkt-Fassung: Selbst-Update und Umzugshinweis; bei Google Play null */
 /* Bildschirm wach halten: bei Navigation und im Tacho immer, bei der Aufnahme nur wenn eingestellt */
 const wl={cur:false,lock:null,on(){this.sync()},off(){this.sync()},
   sync(){const w=nav.on||S.tab==='tacho'||(rec.st!=='idle'&&LS.get('keepon',false));if(w===this.cur)return;this.cur=w;
@@ -685,7 +686,7 @@ $('#fbSend').onclick=()=>{
   else if(navigator.share)navigator.share({title:subj,text}).catch(()=>{});
   else{try{navigator.clipboard.writeText(text);toast('In die Zwischenablage kopiert')}catch(e){}}
   $('#fb').hidden=true};
-/* ===== Update-Prüfung (APK): latest.json im GitHub-Repo ===== */
+/* ===== Update-Prüfung (nur Direkt-Fassung): latest.json im GitHub-Repo ===== */
 const UPD_REPO='catcar727/tourwerk';
 const vNum=v=>String(v).split('.').reduce((a,x,i)=>a+(parseInt(x)||0)/Math.pow(1000,i),0);
 let updInfo=null,updSkip='';
@@ -696,7 +697,8 @@ async function updFetch(){
   if(!r.ok)throw new Error(r.status);return r.json();
 }
 async function checkUpdate(manual){
-  if(!manual&&(!NATIVE||!LS.get('autoupd',true)||Date.now()-LS.get('updchk',0)<120000))return;
+  if(!U)return;
+  if(!manual&&(!LS.get('autoupd',true)||Date.now()-LS.get('updchk',0)<120000))return;
   if(!$('#upd').hidden)return;
   try{
     const j=await updFetch();LS.set('updchk',Date.now());LS.set('updlog',{t:Date.now(),r:j&&j.version?'GitHub: Version '+j.version:'keine Versionsangabe'});
@@ -710,20 +712,19 @@ function openUpd(){const u=updInfo;if(!u)return;
   $('#updT').textContent='Update auf '+u.version+' verfügbar';
   $('#updS').textContent='Installiert: '+APP_VER+(u.size?' · '+(u.size/1048576).toFixed(1).replace('.',',')+' MB':'')+(u.date?' · '+new Date(u.date).toLocaleDateString('de-DE'):'');
   $('#updN').textContent=(u.notes||'Neue Version von Tourwerk.').replace(/[#*`]/g,'').trim();
-  $('#updBar').hidden=true;$('#updSt').textContent='';updReSync();$('#updGo').disabled=false;$('#updGo').textContent=NATIVE?'Jetzt installieren':'APK herunterladen';$('#upd').hidden=false}
-function updReSync(){const on=!!LS.get('reopen',true),b=$('#updReSw');if(!b)return;b.classList.toggle('on',on);$('#updRe').hidden=!NATIVE;
-  let ov=true;if(NATIVE)try{ov=TW.canOverlay()}catch(e){}
+  $('#updBar').hidden=true;$('#updSt').textContent='';updReSync();$('#updGo').disabled=false;$('#updGo').textContent='Jetzt installieren';$('#upd').hidden=false}
+function updReSync(){const on=!!LS.get('reopen',true),b=$('#updReSw');if(!b)return;b.classList.toggle('on',on);
+  let ov=true;try{ov=U.canOverlay()}catch(e){}
   $('#updReH').textContent=!on?'Aus: Tourwerk bleibt nach dem Update geschlossen':ov?'Tourwerk öffnet sich nach dem Update von selbst':'Ohne die Erlaubnis „Über anderen Apps einblenden“ kommt stattdessen eine Benachrichtigung zum Antippen. Zum Erlauben hier tippen.'}
 $('#updRe').onclick=e=>{const sw=e.target.closest('#updReSw');
-  if(sw){LS.set('reopen',!LS.get('reopen',true))}else if(NATIVE&&LS.get('reopen',true)){try{if(!TW.canOverlay())TW.askOverlay()}catch(x){}}
+  if(sw){LS.set('reopen',!LS.get('reopen',true))}else if(LS.get('reopen',true)){try{if(!U.canOverlay())U.askOverlay()}catch(x){}}
   updReSync()};
 function closeUpd(){$('#upd').hidden=true;if(updInfo)updSkip=String(updInfo.version)}
 $('#updX').onclick=closeUpd;
 $('#updGo').onclick=()=>{if(!updInfo)return;
-  if(!NATIVE){window.open(updInfo.url);return}
-  if(!TW.canInstall()){$('#updSt').textContent='Erlaube Tourwerk einmalig „Unbekannte Apps installieren“. Danach hier nochmal auf „Jetzt installieren“ tippen.';TW.allowInstall();return}
+  if(!U.canInstall()){$('#updSt').textContent='Erlaube Tourwerk einmalig „Unbekannte Apps installieren“. Danach hier nochmal auf „Jetzt installieren“ tippen.';U.allowInstall();return}
   $('#updGo').disabled=true;$('#updGo').textContent='Lade herunter …';$('#updBar').hidden=false;$('#updF').style.width='0';
-  TW.installUpdate(updInfo.url,updInfo.sha256||'',!!LS.get('reopen',true))};
+  U.installUpdate(updInfo.url,updInfo.sha256||'',!!LS.get('reopen',true))};
 window.onUpdProgress=pc=>{if(pc>100){$('#updF').style.width='100%';$('#updGo').textContent='Installation läuft …';$('#updSt').textContent='Android fragt gleich nach der Bestätigung.';return}
   if(pc>=0){$('#updF').style.width=pc+'%';$('#updSt').textContent=pc+' %'}};
 window.onUpdError=m=>{$('#updGo').disabled=false;$('#updGo').textContent='Erneut versuchen';$('#updSt').textContent='Fehler: '+m};
@@ -1015,7 +1016,7 @@ function renderPage(){
   if(S.tab==='settings')idbCount('tiles').then(n=>{const e=$('#tcount');if(e)e.textContent=(n||0)+' Kacheln · ~'+Math.round((n||0)*.02)+' MB'});
 }
 /* ---------- Home-Ring: Wochenziel / aktuelle km / Tacho ---------- */
-const APP_VER='3.13';
+const APP_VER='3.14';
 /* ---------- Intro (9:16, Linie zeichnet sich, Ring schließt sich um die Route) ---------- */
 /* ---------- Einführung (Diashow beim ersten Start, später unter Einstellungen) ---------- */
 const OB_STROKE='fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"';
@@ -1027,18 +1028,20 @@ const ONB=()=>[
  ['fotos & erinnerungen','Mach Fotos unterwegs, schreibe Notizen zur Tour und teile sie. Aus Route, Daten und einem Hintergrund oder Foto entsteht ein Bild zum Teilen, auch als Story.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><rect x="40" y="40" width="120" height="120" rx="10"/><circle cx="76" cy="78" r="10"/><path d="M40 140l36-34 26 22 24-18 34 30"/><path d="M60 175h80" stroke="#333"/></svg>'],
  ['offline & wetter','Lade Kartengebiete herunter und sei auch ohne Netz unterwegs. Das aktuelle Wetter erscheint auf Home und im Tacho.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M60 140h80a28 28 0 0 0 4-55 40 40 0 0 0-76 8 24 24 0 0 0-8 47z"/><circle cx="150" cy="56" r="14" stroke="#e8b04b"/><path d="M80 160v10M105 160v10M130 160v10" stroke="#7fb2e5"/></svg>']
 ];
-/* Neuigkeiten je Version: erscheinen nach einem Update einmal als Vollbild */
+/* Neuigkeiten je Version: erscheinen nach einem Update einmal als Vollbild. Fünfter Wert: nur in der Fassung 'play' oder 'direkt' */
 const NEWS=[
  ['zuverlässiger unterwegs','Die Aufzeichnung läuft jetzt im Android-Dienst und damit auch bei gesperrtem Bildschirm. Der Bildschirm muss dafür nicht mehr anbleiben, das spart Akku. Höhenmeter werden geglättet gezählt.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><rect x="62" y="24" width="76" height="152" rx="12"/><path d="M78 120c10-30 18 14 28-12s12-8 18-20" stroke="#5fd38a" stroke-width="1.8"/><circle cx="100" cy="158" r="4"/><path d="M88 36h24"/></svg>','3.7'],
  ['navigation spricht','Die Sprachansage nutzt jetzt die Sprachausgabe von Android und ist damit in der App wirklich zu hören.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M50 84h26l34-28v88l-34-28H50z"/><path d="M128 78a30 30 0 0 1 0 44M144 62a52 52 0 0 1 0 76" stroke="#e8b04b"/></svg>','3.7'],
  ['deine touren sind sicherer','Touren liegen in einem größeren Speicher, deine bisherigen wurden übernommen. Beim Beenden wird zuerst gespeichert und dann nach dem Namen gefragt. Die Sicherung kann jetzt auch Fotos enthalten.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M100 24l56 22v44c0 40-26 68-56 86-30-18-56-46-56-86V46z"/><path d="M74 100l18 18 36-40" stroke="#5fd38a" stroke-width="1.8"/></svg>','3.7'],
- ['updates und netz','Nach einem Update öffnet sich Tourwerk wieder von selbst. „Touren in der Nähe“ zeigt bei überlasteten Servern den letzten Stand, und Routing und Wetter hängen bei schlechtem Netz nicht mehr.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M148 100a48 48 0 1 1-14-34"/><path d="M150 44v26h-26" stroke="#5fd38a"/><path d="M100 76v28l18 12"/></svg>','3.7'],
+ ['besser bei schlechtem netz','„Touren in der Nähe“ zeigt bei überlasteten Servern den letzten Stand, und Routing und Wetter hängen bei schlechtem Netz nicht mehr.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M148 100a48 48 0 1 1-14-34"/><path d="M150 44v26h-26" stroke="#5fd38a"/><path d="M100 76v28l18 12"/></svg>','3.7'],
  ['schritte von der uhr','Tourwerk kann die Schritte jetzt aus Health Connect lesen, also von Handy und Smartwatch zusammen und ohne Doppelzählung. Einschalten in den Einstellungen.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><rect x="68" y="62" width="64" height="76" rx="16"/><path d="M80 62l6-30h28l6 30M80 138l6 30h28l6-30"/><path d="M86 106c6-14 12 8 18-6s8-2 12-10" stroke="#5fd38a" stroke-width="1.8"/></svg>','3.8'],
  ['karten merken, ring wechselt','Kartenausschnitte, die du ansiehst, bleiben jetzt automatisch für unterwegs gespeichert. Der Ring auf Home hat den neuen Modus „Wechselnd“, und die Zurück-Taste schließt zuerst offene Fenster.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M30 60l46-20 48 20 46-20v100l-46 20-48-20-46 20z"/><path d="M76 40v100M124 60v100"/><circle cx="150" cy="150" r="26" stroke="#5fd38a" stroke-dasharray="110 54" fill="#000"/></svg>','3.8'],
  ['routenplanung läuft wieder','Der Routing-Dienst openrouteservice ist auf eine neue Adresse umgezogen, die alte wurde abgeschaltet. Tourwerk nutzt jetzt die neue. Den kostenlosen Schlüssel bekommst du unter account.heigit.org, ein vorhandener gilt weiter.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M30 150C60 90 90 170 120 110S160 60 172 50" stroke-width="1.6"/><circle cx="30" cy="150" r="5" stroke="#5fd38a"/><circle cx="172" cy="50" r="5" fill="#fff"/></svg>','3.9'],
  ['einstellungen in der leiste','Die Einstellungen haben jetzt einen eigenen Reiter unten rechts. Die Offline-Karten findest du dort als Abschnitt. Den Schlüssel für die Routenplanung holst du ebenfalls dort über „Schlüssel holen“.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><circle cx="100" cy="100" r="24"/><path d="M100 30v22M100 148v22M30 100h22M148 100h22M50 50l16 16M134 134l16 16M50 150l16-16M134 66l16-16"/></svg>','3.11'],
- ['routenplanung ohne einrichten','Der Schlüssel für den Routing-Dienst ist jetzt eingebaut. Routen planen geht sofort. Wer mag, trägt in den Einstellungen weiterhin einen eigenen ein, der hat dann Vorrang.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><circle cx="70" cy="100" r="26"/><path d="M96 100h78M150 100v22M168 100v16"/><circle cx="70" cy="100" r="7" stroke="#5fd38a"/></svg>','3.12']
-];
+ ['routenplanung ohne einrichten','Der Schlüssel für den Routing-Dienst ist jetzt eingebaut. Routen planen geht sofort. Wer mag, trägt in den Einstellungen weiterhin einen eigenen ein, der hat dann Vorrang.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><circle cx="70" cy="100" r="26"/><path d="M96 100h78M150 100v22M168 100v16"/><circle cx="70" cy="100" r="7" stroke="#5fd38a"/></svg>','3.12'],
+ ['jetzt über google play','Neue Versionen von Tourwerk kommen ab jetzt von selbst aus dem Play Store. Deine Touren, Fotos, Karten und Einstellungen sind noch da.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M66 44v112l92-56z"/><path d="M36 124c10-24 16 8 26-14" stroke="#5fd38a" stroke-width="1.8"/></svg>','3.14','play'],
+ ['tourwerk zieht um','Neue Versionen gibt es ab jetzt nur noch über Google Play. Gleich siehst du, wie du umsteigst. Deine Touren, Fotos und Karten bleiben dabei erhalten.','<svg viewBox="0 0 200 200" '+OB_STROKE+'><path d="M66 44v112l92-56z"/><path d="M36 124c10-24 16 8 26-14" stroke="#5fd38a" stroke-width="1.8"/></svg>','3.14','direkt']
+].filter(n=>!n[4]||(n[4]==='direkt')===!!U);
 let onbI=0,ONBS=[];
 function onbDone(){LS.set('onb',true);LS.set('seenver',APP_VER);const e=document.getElementById('onb');if(e){e.hidden=true;e.innerHTML=''}}
 function showOnb(slides){
@@ -1357,7 +1360,8 @@ function settingsHTML(){
   +'<div class="tog"><div><b>Bildschirm bei Aufnahme anlassen</b><div class="hint" style="margin:2px 0 0">Aus spart Akku. Die Aufzeichnung läuft auch bei gesperrtem Bildschirm weiter. Im Tacho und bei Navigation bleibt er immer an.</div></div><button class="sw '+(LS.get('keepon',false)?'on':'')+'" data-act="keeptgl"></button></div>'
   +'<div class="tog"><div><b>Schritte von Smartwatch und Handy</b><div class="hint" style="margin:2px 0 0">'+(HC.state()?'Liest die Schritte aus Health Connect. Dort landen auch die Schritte deiner Uhr, wenn z. B. Samsung Health mit Health Connect verbunden ist. Nichts wird doppelt gezählt.'+(HC.on&&HC.state()===1?' Erlaubnis fehlt noch – Schalter aus- und wieder einschalten.':''):'Health Connect gibt es erst ab Android 14.')+'</div></div><button class="sw '+(HC.on&&HC.state()?'on':'')+'" data-act="hctgl"></button></div>'
   +'<div class="sec"><h2>Feedback</h2></div><div class="row"><button class="btn g f" data-act="feedback">Feedback senden</button></div>'
-  +'<div class="sec"><h2>Updates</h2></div><div class="tog"><div><b>Beim Öffnen nach Updates suchen</b><div class="hint" style="margin:2px 0 0">Prüft bei GitHub, ob eine neue Version da ist</div></div><button class="sw '+(LS.get('autoupd',true)?'on':'')+'" data-act="updtgl"></button></div><div class="row"><button class="btn g f" data-act="updnow">Jetzt nach Updates suchen</button></div>'+(LS.get('updlog',null)?'<p class="hint">Letzte Prüfung '+new Date(LS.get('updlog').t).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' · installiert '+APP_VER+' · '+esc(LS.get('updlog').r)+'</p>':'')
+  +'<div class="sec"><h2>Updates</h2></div>'+(U?'<div class="row"><button class="btn p f" data-act="move">Umzug in den Play Store</button></div><div class="tog"><div><b>Beim Öffnen nach Updates suchen</b><div class="hint" style="margin:2px 0 0">Prüft bei GitHub, ob eine neue Version da ist</div></div><button class="sw '+(LS.get('autoupd',true)?'on':'')+'" data-act="updtgl"></button></div><div class="row"><button class="btn g f" data-act="updnow">Jetzt nach Updates suchen</button></div>'+(LS.get('updlog',null)?'<p class="hint">Letzte Prüfung '+new Date(LS.get('updlog').t).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' · installiert '+APP_VER+' · '+esc(LS.get('updlog').r)+'</p>':'')
+   :'<p class="hint">Neue Versionen kommen von selbst über Google Play. Installiert ist '+APP_VER+'.</p>')
   +'<div class="sec"><h2>Teilen</h2></div><div class="tog"><div><b>GPX-Datei teilen</b><div class="hint" style="margin:2px 0 0">Zeigt „GPX teilen“ im Teilen-Fenster der Touren</div></div><button class="sw '+(gpxOn()?'on':'')+'" data-act="gpxtgl"></button></div>'
   +'<div class="sec"><h2>Intro</h2></div><div class="tog"><div><b>Intro beim Start</b><div class="hint" style="margin:2px 0 0">Kurze Animation beim Öffnen der App</div></div><button class="sw '+(LS.get('intro',true)?'on':'')+'" data-act="introtgl"></button></div><div class="row"><button class="btn g f" data-act="intro">Intro ansehen</button><button class="btn g f" data-act="onbshow">Einführung ansehen</button></div><div class="row"><button class="btn g f" data-act="newsshow">Neuigkeiten ansehen</button></div>'
   +'<div class="sec"><h2>Kartenstil</h2></div><div class="chips">'+Object.keys(STYLES).map(k=>'<button class="chip '+(S.base===k?'on':'')+'" data-act="base" data-v="'+k+'">'+STYLES[k].n+'</button>').join('')+'</div>'
@@ -1366,6 +1370,7 @@ function settingsHTML(){
   +'<div class="sec"><h2>Daten</h2></div><div class="row"><button class="btn g f" data-act="exportall">Sicherung exportieren</button><button class="btn g f" data-act="importall">Sicherung importieren</button></div>'
   +'<p class="hint">Die Sicherung enthält Touren, Offline-Regionen (ohne Kacheln), Einstellungen und auf Wunsch die Fotos (bis 12 MB).</p>'
   +'<div class="row"><button class="btn d" data-act="wipe">Alle Touren löschen</button></div>'
+  +'<div class="row"><button class="btn g f" data-act="privacy">Datenschutz</button></div>'
   +'<p class="hint" style="margin-top:20px">Tourwerk '+APP_VER+' · Ruhepol-Design · Karten © OpenStreetMap-Mitwirkende, OpenTopoMap, CyclOSM, Esri · Routing: © openrouteservice von HeiGIT | Daten von OpenStreetMap (Ergebnisse unter CC-BY-SA 4.0) · Höhen: © openelevationservice by HeiGIT | Data by srtm.csi.cgiar.org · Touren & Sehenswürdigkeiten: Overpass API</p>';
 }
 function offlineHTML(){
@@ -1435,6 +1440,8 @@ document.addEventListener('click',e=>{
     case 'cardshare':cardExport(true);break;
     case 'cardsave':cardExport(false);break;
     case 'feedback':openFeedback();break;
+    case 'move':if(window.openMove)openMove();break;
+    case 'privacy':{const u='https://github.com/catcar727/tourwerk/blob/main/DATENSCHUTZ.md';if(NATIVE)location.href=u;else window.open(u,'_blank')}break;
     case 'updtgl':LS.set('autoupd',!LS.get('autoupd',true));render();break;
     case 'updnow':checkUpdate(true);break;
     case 'shsheet':{const t=findTour(id);if(t)showDone(t,true)}break;
@@ -1504,6 +1511,7 @@ window.onBack=()=>{
   if(dlgClose())return 1;
   const vis=id=>{const e=document.getElementById(id);return e&&!e.hidden&&e.style.display!=='none'};
   if(vis('upd')){closeUpd();return 1}
+  if(vis('move')){$('#move').hidden=true;return 1}
   if(vis('fb')){$('#fb').hidden=true;return 1}
   if(vis('onb')){onbDone();return 1}
   if(vis('done')){const d=$('#done');d.hidden=true;d.innerHTML='';return 1}
