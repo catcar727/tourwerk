@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 """Prüft im Emulator den Umstieg 3.13 (GitHub) -> Direkt 3.14 -> Play bzw. 3.13 -> Play, mit Touren, Foto, Karten und echter GPS-Aufzeichnung.
 Aufruf: test.py ueber-direkt|direkt-play|bilder   (apks/: alt.apk, direkt.apk, play.apk)"""
-import json, os, re, subprocess, sys, time, traceback, urllib.request
+import base64, io, json, os, re, subprocess, sys, time, traceback, urllib.request
 import websocket
+from PIL import Image
 A = 'de.hitzler.tourwerk'; OUT = 'out'; os.makedirs(OUT, exist_ok=True); fehler = []
 def adb(*a, **k): return subprocess.run(['adb', *a], capture_output=True, text=True, timeout=k.get('t', 90)).stdout
 def sh(c): return adb('shell', c)
 def ok(name, wert):
     print(('OK     ' if wert else 'FEHLER ') + name, flush=True)
     if not wert: fehler.append(name)
-def bild(n): open(f'{OUT}/{n}.png', 'wb').write(subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True).stdout)
+def bild(n):
+    d = subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True).stdout; open(f'{OUT}/{n}.png', 'wb').write(d)
+    try:  # Bild zusätzlich ins Protokoll, dort lässt es sich ohne Download der Artefakte lesen; Store-Bilder in voller Größe
+        b = Image.open(io.BytesIO(d)).convert('RGB'); o = io.BytesIO()
+        if not n.startswith('s'): b = b.resize((360, b.height * 360 // b.width))
+        b.save(o, 'JPEG', quality=90 if n.startswith('s') else 60); print(f'BILD {n} {base64.b64encode(o.getvalue()).decode()}', flush=True)
+    except Exception as e: print('Bild fehlt', n, e)
 
 class Seite:
     """Spricht mit der WebView (auf google_apis-Emulatoren ist ihr Debug-Anschluss offen)."""
@@ -47,7 +54,7 @@ def geh(n, lat=48.8370, lon=10.0930):
         subprocess.run(['adb', 'emu', 'geo', 'fix', f'{lon + i * 0.0002:.6f}', f'{lat + i * 0.0001:.6f}', str(430 + i)], capture_output=True); time.sleep(1.2)
 OFFEN = "['intro','onb','upd','move','fb','done','dlg'].filter(i=>{const e=document.getElementById(i);return e&&!e.hidden&&e.style.display!=='none'&&e.innerHTML}).join()"
 WEG = "introHide();setTimeout(()=>{onbDone();document.getElementById('move')&&($('#move').hidden=true)},900);1"
-STAND = """(async()=>{const h=async b=>b?[...new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer()))].slice(0,8).join():null;
+STAND = """(async()=>{const h=async b=>b?[...new Uint8Array(await crypto.subtle.digest('SHA-256',await new Response(b).arrayBuffer()))].slice(0,8).join():null;
  const ids=[...new Set(TOURS.flatMap(t=>t.photos||[]))],f={};for(const i of ids)f[i]=await h(await idbGet('photos',i));
  return JSON.stringify({touren:TOURS.map(t=>JSON.stringify(t)).sort(),fotos:f,karte:await h(await idbGet('tiles','test/1/1/1')),regionen:LS.get('regions',[]),
  name:cfg.name,ziel:cfg.goal,schluessel:cfg.key,sport:S.sport,stil:S.base,stimme:LS.get('voice'),ring:LS.get('ringmode'),onb:LS.get('onb')})})()"""
@@ -71,9 +78,13 @@ def umzug(weg):
     install('alt'); rechte(); print(version()); p = start(); p.js(WEG); time.sleep(2); bild('1-alt')
     p.js(DEMO)
     p.js("""LS.set('name','Test Ä');LS.set('goal',42);LS.set('orskey','eigener-testschluessel');LS.set('base','topo');LS.set('sport','bike');LS.set('voice',false);LS.set('ringmode','km');LS.set('intro',true);LS.set('autoupd',false);1""")
-    p.ws.close(); p = start(); p.js(WEG); time.sleep(2)
+    time.sleep(8); sh('input keyevent HOME'); time.sleep(4); p.ws.close()  # die WebView schreibt Einstellungen erst nach einigen Sekunden auf die Platte; p = start(); p.js(WEG); time.sleep(2)
     # echte Aufzeichnung über den Android-Dienst
-    p.js('setTab("rec");recStart();1'); geh(18); print('  Punkte', p.js('rec.pts.length'), p.js('TW.fixCount()')); ok('3.13 zeichnet auf', (p.js('rec.pts.length') or 0) > 5); bild('2-alt-aufnahme')
+    p.js('setTab("rec");recStart();1'); geh(18)
+    for i in range(8):  # GPS im Emulator braucht manchmal länger bis zur ersten Position
+        if (p.js('rec.pts.length') or 0) > 5: break
+        geh(8, 48.8370 + (i + 1) * 0.001)
+    print('  Punkte', p.js('rec.pts.length'), p.js('TW.fixCount()')); ok('3.13 zeichnet auf', (p.js('rec.pts.length') or 0) > 5); bild('2-alt-aufnahme')
     p.js('recStop();1'); time.sleep(4); p.js('dlgClose()'); time.sleep(6); p.js("$('#done').hidden=true;1"); ok('3.13: vier Touren', p.js('TOURS.length') == 4)
     vor = json.loads(p.js(STAND)); print('vorher', {k: (len(v) if k == 'touren' else v) for k, v in vor.items()})
     ok('Ausgangsstand vollständig', len(vor['touren']) == 4 and all(vor['fotos'].values()) and len(vor['fotos']) == 1 and bool(vor['karte']) and vor['ziel'] == 42)
@@ -98,7 +109,7 @@ def pruefe(name, u, vor, offen, erster):
         ok(f'{name}: Neuigkeiten passen', ('zieht um' in t.lower()) == u and ('jetzt über google play' in t.lower()) != u and p.js('ONBS.length') == 1)
     else: ok(f'{name}: keine doppelten Neuigkeiten', 'onb' not in f)
     if offen:
-        d = p.js("$('#dlg').innerText") or ''; print('  Dialog', d); ok(f'{name}: unterbrochene Aufnahme angeboten', 'Unterbrochene Aufnahme' in d); p.js('onbDone();1'); time.sleep(1); bild(f'{name}-unterbrochen')
+        d = p.js("$('#dlg').innerText") or ''; print('  Dialog', d); ok(f'{name}: unterbrochene Aufnahme angeboten', 'unterbrochene aufnahme' in d.lower()); p.js('onbDone();1'); time.sleep(1); bild(f'{name}-unterbrochen')
         ok(f'{name}: Umzugshinweis wartet auf den Dialog', p.js("$('#move').hidden") is True)
         p.js("$('#dlgOk').click();1"); time.sleep(2); n = p.js("Math.max(...TOURS.filter(t=>t.coords[0][0]>48.89).map(t=>t.coords.length))"); print('  gerettet', n, 'von', offen); ok(f'{name}: unterbrochene Aufnahme gerettet', n is not None and n >= offen)
     p.js('onbDone();1'); time.sleep(3); f = p.js(OFFEN); ok(f'{name}: Umzugshinweis {"erscheint" if u else "erscheint nicht"} ({f})', ('move' in f) == u); bild(f'{name}-danach')
