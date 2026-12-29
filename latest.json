@@ -1,11 +1,11 @@
 {
   "app": "Tourwerk",
   "package": "de.hitzler.tourwerk",
-  "version": "3.13",
-  "versionCode": 43,
-  "url": "https://raw.githubusercontent.com/catcar727/tourwerk/main/apk/tourwerk-3.13-release.apk",
-  "size": 156623,
-  "sha256": "5462f7630c237b44461ec087703663d67d6c1acd919166faa0064513fbb67dd0",
-  "date": "2026-12-06",
-  "notes": "Tourwerk 3.13\n- Quellenangabe für Routing und Höhendaten so, wie es die Nutzungsbedingungen von HeiGIT verlangen (Einstellungen, ganz unten)"
+  "version": "3.14",
+  "versionCode": 44,
+  "url": "https://raw.githubusercontent.com/catcar727/tourwerk/main/apk/tourwerk-3.14-release.apk",
+  "size": 160780,
+  "sha256": "b3dcae821295c6a709ccd2e95045de192c2e73dd50859ea3c09530521f227aef",
+  "date": "2026-12-29",
+  "notes": "Tourwerk zieht zu Google Play um. Nach dem Update zeigt die App, wie du umsteigst. Deine Touren, Fotos, Karten und Einstellungen bleiben erhalten."
 }
