@@ -438,3 +438,11 @@ body #sheet.tacho{top:0;left:0;right:0;width:auto;bottom:var(--tabh);max-height:
 #dlg input.t{width:100%;margin:6px 0 4px}
 #upd .tog{margin:8px 0 2px;padding:10px 0;cursor:pointer}
 #onb .tg{display:block;font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:#5fd38a;margin-bottom:8px}
+/* Umzugshinweis (Direkt-Fassung) */
+#move{position:fixed;inset:0;z-index:4700;background:#000;overflow-y:auto;padding:calc(22px + env(safe-area-inset-top)) 20px 28px}
+#move[hidden]{display:none}
+#move>div{max-width:520px;margin:0 auto}
+#move h3{margin:0;font-size:28px;font-weight:200}
+#move h4{margin:26px 0 4px;font-size:17px;font-weight:400}
+#move p{color:#cfcfcf;font-size:15px;line-height:1.5;margin:8px 0}
+#move .mh{display:flex;justify-content:space-between;align-items:center}

@@ -1,0 +1,69 @@
+name: Umzug prüfen
+
+# Prüft den Umstieg von 3.13 auf die Direkt- und die Play-Fassung im Emulator, mit gespeicherten Touren und GPS-Aufzeichnung.
+# Der echte Schlüssel liegt nicht im Repo: Alle drei Fassungen werden hier mit demselben Wegwerf-Schlüssel signiert. Veröffentlicht nichts.
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["android/**", "build.sh", "version.txt", "tools/umzugtest/**", ".github/workflows/umzugtest.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: umzugtest-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bauen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '17' }
+      - run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.1.0" > /dev/null || true
+          curl -sfLo bundletool.jar https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+          echo "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  bundletool.jar" | sha256sum -c
+          export ANDROID_JAR=$ANDROID_HOME/platforms/android-37.0/android.jar BUILD_TOOLS=$ANDROID_HOME/build-tools/36.1.0 BUNDLETOOL=$PWD/bundletool.jar TOURWERK_KEYSTORE=$PWD/test.jks KS_PASS=nurzumtesten OHNE_ROUTING=1
+          keytool -genkeypair -keystore test.jks -storepass "$KS_PASS" -alias tourwerk -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Test"
+          ./build.sh play; ./build.sh direkt; mkdir apks
+          mv build/tourwerk-*-play.apk apks/play.apk; mv build/tourwerk-*-direkt.apk apks/direkt.apk
+          "$BUILD_TOOLS/apksigner" sign --ks test.jks --ks-pass env:KS_PASS --out apks/alt.apk apk/tourwerk-3.13-release.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: apks, path: apks/*.apk }
+  test:
+    needs: bauen
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ['29', '31', '34', '35', '36', '37.0']
+        weg: [direkt-play, ueber-direkt]
+        include:
+          - { api: '35', weg: bilder }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: apks }
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          pip install -q websocket-client==1.8.0 pillow
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disk-size: 4096M
+          emulator-boot-timeout: 400
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-metrics -noaudio -no-boot-anim -camera-back none
+          script: python3 -u tools/umzugtest/test.py ${{ matrix.weg }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "bilder-${{ matrix.api }}-${{ matrix.weg }}", path: out }
