@@ -5,7 +5,7 @@ import base64, io, json, os, re, subprocess, sys, time, traceback, urllib.reques
 import websocket
 from PIL import Image
 A = 'de.hitzler.tourwerk'; OUT = 'out'; os.makedirs(OUT, exist_ok=True); fehler = []
-def adb(*a, **k): return subprocess.run(['adb', *a], capture_output=True, text=True, timeout=k.get('t', 90)).stdout
+def adb(*a, **k): return subprocess.run(['adb', *a], capture_output=True, text=True, errors='replace', timeout=k.get('t', 90)).stdout
 def sh(c): return adb('shell', c)
 def ok(name, wert):
     print(('OK     ' if wert else 'FEHLER ') + name, flush=True)
@@ -78,7 +78,8 @@ def umzug(weg):
     install('alt'); rechte(); print(version()); p = start(); p.js(WEG); time.sleep(2); bild('1-alt')
     p.js(DEMO)
     p.js("""LS.set('name','Test Ä');LS.set('goal',42);LS.set('orskey','eigener-testschluessel');LS.set('base','topo');LS.set('sport','bike');LS.set('voice',false);LS.set('ringmode','km');LS.set('intro',true);LS.set('autoupd',false);1""")
-    time.sleep(8); sh('input keyevent HOME'); time.sleep(4); p.ws.close()  # die WebView schreibt Einstellungen erst nach einigen Sekunden auf die Platte; p = start(); p.js(WEG); time.sleep(2)
+    # die WebView schreibt Einstellungen erst nach einigen Sekunden auf die Platte
+    time.sleep(8); sh('input keyevent HOME'); time.sleep(4); p.ws.close(); p = start(); p.js(WEG); time.sleep(2)
     # echte Aufzeichnung über den Android-Dienst
     p.js('setTab("rec");recStart();1'); geh(18)
     for i in range(8):  # GPS im Emulator braucht manchmal länger bis zur ersten Position
