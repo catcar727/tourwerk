@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Baut Tourwerk ohne Gradle: ./build.sh play|direkt   Ergebnis in build/
-#   play   = signiertes AAB für Google Play (nur interner Test), dazu dieselbe Fassung als APK zum Testen
+#   play   = unsigniertes AAB für Google Play (signiert wird im Repo Play-Upload), dazu dieselbe Fassung als APK zum Testen
 #   direkt = letzte APK über GitHub mit Umzugshinweis, eingefroren bei 3.14 (44)
 # Nötig: ANDROID_JAR (platforms/android-37.0/android.jar), BUILD_TOOLS (ab 36.1.0), BUNDLETOOL (bundletool-all 1.18.3, nur play),
-#        TOURWERK_KEYSTORE und KS_PASS (Alias tourwerk), ORSKEY (Datei mit dem Schlüssel für die Routenplanung).
-#        Schlüssel und Passwort gehören nicht ins Repo. OHNE_ROUTING=1 baut zum Testen ohne Routing-Schlüssel.
+#        Routing-Schlüssel: LETZTES_AAB (letztes tourwerk-AAB aus Play-Upload, er wird daraus übernommen) oder ORSKEY (Datei).
+#        OHNE_ROUTING=1 baut zum Testen ohne Routing-Schlüssel.
+#        TOURWERK_KEYSTORE und KS_PASS (Alias tourwerk) nur für direkt. Für play ist kein Schlüssel nötig. Nie ins Repo legen.
 set -euo pipefail
 F=${1:?play oder direkt}; cd "$(dirname "$0")"
-: "${ANDROID_JAR:?}" "${BUILD_TOOLS:?}" "${TOURWERK_KEYSTORE:?}" "${KS_PASS:?}"; export KS_PASS
+: "${ANDROID_JAR:?}" "${BUILD_TOOLS:?}"
 BT=$BUILD_TOOLS; A=android
 case $F in
   # Versionscode bei Google Play: 100000 + Haupt * 1000 + Neben (3.14 = 103014), immer über dem der Direkt-Fassung
@@ -17,9 +18,17 @@ case $F in
 esac
 grep -q "^const APP_VER='$VN';" $A/assets/app.js || { echo "APP_VER in app.js ist nicht $VN"; exit 1; }
 O=build/$F; rm -rf "$O"; mkdir -p "$O"/{gen,cls,dex}
+# Ohne Schlüssel bekommt nur das Test-APK einen Wegwerf-Schlüssel. Das AAB bleibt immer unsigniert, signiert wird in Play-Upload.
+if [ "$F" = play ] && [ -z "${TOURWERK_KEYSTORE:-}" ]; then
+  TOURWERK_KEYSTORE=$O/test.jks KS_PASS=nurzumtesten
+  keytool -genkeypair -keystore "$TOURWERK_KEYSTORE" -storepass "$KS_PASS" -alias tourwerk -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Test" 2> /dev/null
+fi
+: "${TOURWERK_KEYSTORE:?}" "${KS_PASS:?}"; export KS_PASS
 cp -r $A/assets "$O/assets"; cp $A/"$F"/assets/* "$O/assets/"
 if [ -z "${OHNE_ROUTING:-}" ]; then
-  K=$(tr -d '\n\r ' < "${ORSKEY:?Datei mit dem Routing-Schlüssel fehlt}"); [ -n "$K" ]
+  if [ -n "${ORSKEY:-}" ]; then K=$(tr -d '\n\r ' < "$ORSKEY")
+  else K=$(unzip -p "${LETZTES_AAB:?ORSKEY oder LETZTES_AAB fehlt}" base/assets/app.js | sed -n "s/^const ORS_DEFAULT='\([^']*\)';.*/\1/p"); fi
+  [ -n "$K" ] || { echo "Kein Routing-Schlüssel gefunden"; exit 1; }
   grep -q "^const ORS_DEFAULT='';" "$O/assets/app.js"; sed -i "s|^const ORS_DEFAULT='';|const ORS_DEFAULT='$K';|" "$O/assets/app.js"
 fi
 if [ "$F" = direkt ]; then sed -e "/DIREKT-RECHTE/{r $A/direkt/rechte.xml
@@ -38,7 +47,6 @@ if [ "$F" = play ]; then
   "$BT/aapt2" link --proto-format -o "$O/proto.apk" "${LINK[@]}"
   mkdir "$O/base"; (cd "$O/base"; unzip -q ../proto.apk; mkdir manifest dex; mv AndroidManifest.xml manifest/; cp ../dex/classes.dex dex/; zip -qr ../base.zip manifest dex res assets resources.pb)
   rm -f "$OUT.aab"; java -jar "${BUNDLETOOL:?}" build-bundle --modules="$O/base.zip" --output="$OUT.aab"
-  jarsigner -keystore "$TOURWERK_KEYSTORE" -storepass:env KS_PASS -sigalg SHA256withRSA -digestalg SHA-256 "$OUT.aab" tourwerk > /dev/null
   java -jar "$BUNDLETOOL" validate --bundle="$OUT.aab" > /dev/null
   # APK zum Testen aus dem AAB erzeugen, so wie Google Play es tut
   java -jar "$BUNDLETOOL" build-apks --bundle="$OUT.aab" --output="$O/t.apks" --mode=universal --aapt2="$BT/aapt2" --ks="$TOURWERK_KEYSTORE" --ks-key-alias=tourwerk --ks-pass="pass:$KS_PASS"
